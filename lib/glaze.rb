@@ -12,6 +12,7 @@ require_relative "glaze/version"
 module Glaze
   class Error < StandardError; end
   BUILT_INS = %i[time frame mouse resolution frag_coord u].freeze
+  FEEDBACK_FPS = 60
   TYPE_SIZES = { float: [4, 4], int: [4, 4], bool: [4, 4], vec2: [8, 8], vec3: [12, 16], vec4: [16, 16] }.freeze
 
   Param = Struct.new(:name, :type, :default, :range, :step, :file, keyword_init: true) do
@@ -19,6 +20,10 @@ module Glaze
       return range.exclude_end? ? range.end.ceil - 1 : range.end.floor if type == :int
 
       range.exclude_end? ? range.end.to_f.prev_float : range.end
+    end
+
+    def feedback?
+      type == :sampler2D && file.nil?
     end
   end
 
@@ -41,11 +46,13 @@ module Glaze
     end
 
     def texture(name, file:)
-      name = name.to_sym
-      raise ArgumentError, "uniform name is reserved: #{name}" if BUILT_INS.include?(name)
-      raise ArgumentError, "duplicate uniform: #{name}" if @params.any? { |param| param.name == name }
       raise ArgumentError, "texture file is required" if file.to_s.empty?
-      @params << Param.new(name: name, type: :sampler2D, file: file.to_s)
+      sampler(name, file.to_s)
+    end
+
+    # Declares a texture that holds the previous frame.
+    def feedback(name)
+      sampler(name, nil)
     end
 
     def uniforms(&block)
@@ -53,6 +60,13 @@ module Glaze
     end
 
     private
+
+    def sampler(name, file)
+      name = name.to_sym
+      raise ArgumentError, "uniform name is reserved: #{name}" if BUILT_INS.include?(name)
+      raise ArgumentError, "duplicate uniform: #{name}" if @params.any? { |param| param.name == name }
+      @params << Param.new(name: name, type: :sampler2D, file: file)
+    end
 
     def default_for(type, value)
       return value unless value.nil?
@@ -126,6 +140,8 @@ module Glaze
       @params.find { |param| param.name == name.to_sym }
     end
 
+    def feedback? = @params.any?(&:feedback?)
+
     # Checks values against the declared types and ranges, and returns them keyed by symbol.
     def param_values(values)
       values.to_h do |name, value|
@@ -142,7 +158,7 @@ module Glaze
 
     # Reads the images of the texture params, whose paths are relative to the shader file.
     def texture_images
-      @params.select { |param| param.type == :sampler2D }.to_h do |param|
+      @params.select(&:file).to_h do |param|
         [param.name, Tessel.read(File.expand_path(param.file, texture_directory))]
       end
     end
@@ -233,9 +249,11 @@ module Glaze
       def initialize(definition)
         require "rlsl"
         if definition.params.any? { |param| param.type == :sampler2D } && !RLSL::UniformTypes.compiled_types.include?(:sampler2D)
+          raise Error, "feedback params require rlsl newer than 1.0.1" if definition.feedback?
           raise Error, "texture params require the Metal renderer or rlsl newer than 1.0.1"
         end
         @definition = definition
+        @time = -Float::INFINITY
         @textures = definition.texture_images
         @shader = rgba_builder(definition).compile_and_load
       end
@@ -243,11 +261,30 @@ module Glaze
       def render(width:, height:, time: 0.0, frame: 0, mouse: [0.0, 0.0, 0.0, 0.0], params: {})
         buffer = "\0".b * (width * height * 4)
         uniforms = @definition.params.to_h { |param| [param.name, params.fetch(param.name, param.default)] }
-        @shader.render(buffer, width, height, uniforms.merge(time: time, frame: frame, mouse: mouse, **@textures))
-        Tessel::Image.from_rgba(width, height, buffer)
+        textures = @definition.feedback? ? @textures.merge(previous_frame(time)) : @textures
+        @shader.render(buffer, width, height, uniforms.merge(time: time, frame: frame, mouse: mouse, **textures))
+        Tessel::Image.from_rgba(width, height, buffer).tap { |image| @latest = bottom_up(image) if @definition.feedback? }
       end
 
       private
+
+      BLACK = Tessel::Image.new(1, 1, fill: [0, 0, 0, 255])
+      private_constant :BLACK
+
+      # Rendering the same time again, as a paused window does, reads the same frame again.
+      # Going back in time starts over.
+      def previous_frame(time)
+        @previous = time < @time || @latest.nil? ? BLACK : @latest unless time == @time
+        @time = time
+        @definition.params.select(&:feedback?).to_h { |param| [param.name, @previous] }
+      end
+
+      # Texture rows start at v = 0, which is the bottom of the frame.
+      def bottom_up(image)
+        row = image.width * 4
+        bytes = (image.height - 1).downto(0).map { |y| image.bytes.byteslice(y * row, row) }.join
+        Tessel::Image.from_rgba(image.width, image.height, bytes)
+      end
 
       # rlsl's C renderer writes BGRA, while Tessel and RBGL use RGBA.
       # Swapping red and blue in the shader is much cheaper than converting each frame.
@@ -260,8 +297,11 @@ module Glaze
         builder.helpers(:c) do
           "#{helpers}\nstatic inline vec3 glaze_fragment(vec2 frag_coord, vec2 resolution, Uniforms u) {\n#{fragment}\n}\n"
         end
+        # rlsl drops the fraction of a color level, which would darken feedback in each frame. GPUs round it.
+        rounding = definition.feedback? ? " + 0.5f / 255.0f" : ""
         builder.fragment(:c) do
-          "vec3 color = glaze_fragment(frag_coord, resolution, u);\nreturn vec3_new(color.z, color.y, color.x);"
+          "vec3 color = glaze_fragment(frag_coord, resolution, u);\n" \
+            "return vec3_new(color.z#{rounding}, color.y#{rounding}, color.x#{rounding});"
         end
         builder
       end
@@ -271,6 +311,7 @@ module Glaze
       attr_reader :definition
 
       def initialize(definition, handle)
+        raise Error, "feedback params require the CPU renderer" if definition.feedback?
         @definition = definition
         @handle = handle
         @textures = {}
@@ -328,7 +369,7 @@ module Glaze
         params = ParamState.new(loaded.definition, loaded.definition.param_values(@params))
         options = @backend == :file ? { format: :ppm, output_dir: @output_dir, max_frames: @frames || 1 } : {}
         window = RBGL::GUI::Window.new(width: @width, height: @height, title: "glaze: #{loaded.definition.name}", backend: @backend, **options)
-        metal = @renderer == :metal || (@renderer == :auto && window.metal_available?)
+        metal = @renderer == :metal || (@renderer == :auto && !loaded.definition.feedback? && window.metal_available?)
         raise LoadError, "Metal backend is unavailable" if metal && !window.metal_available?
         renderer = metal ? Metal : CPU
         runner = renderer == Metal ? Metal.new(loaded.definition, window.native_handle) : CPU.new(loaded.definition)
@@ -588,8 +629,11 @@ module Glaze
       def write(definition, path, params: {})
         values = definition.param_values(params)
         value_params = definition.params.reject { |param| param.type == :sampler2D }
-        images = definition.texture_images.map do |name, image|
-          { name: name, data: "data:image/png;base64,#{[Tessel::PNG.encode(image)].pack('m0')}" }
+        files = definition.texture_images
+        images = definition.params.select { |param| param.type == :sampler2D }.map do |param|
+          next { name: param.name, feedback: true } if param.feedback?
+
+          { name: param.name, data: "data:image/png;base64,#{[Tessel::PNG.encode(files[param.name])].pack('m0')}" }
         end
         layout = UniformLayout.build([
           Param.new(name: :resolution, type: :vec2),
@@ -678,9 +722,15 @@ module Glaze
     Runners::Window.new(path, **options).run
   end
 
+  # A shader with feedback depends on the frames before the captured one, which are rendered first.
   def capture(definition, path, time: 0.0, params: {}, size: [640, 360])
     image = if definition.instance_variable_get(:@file)
-      Runners::CPU.new(definition).render(width: size[0], height: size[1], time: time, params: params)
+      runner = Runners::CPU.new(definition)
+      frame = definition.feedback? ? (time * FEEDBACK_FPS).floor : 0
+      frame.times do |index|
+        runner.render(width: size[0], height: size[1], time: index.fdiv(FEEDBACK_FPS), frame: index, params: params)
+      end
+      runner.render(width: size[0], height: size[1], time: time, frame: frame, params: params)
     else
       render(definition, width: size[0], height: size[1], time: time, params: params)
     end

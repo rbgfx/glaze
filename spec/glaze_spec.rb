@@ -625,6 +625,90 @@ RSpec.describe Glaze do
     expect([image[0, 3], image[3, 3], image[0, 0]]).to eq([[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]])
   end
 
+  describe "feedback params" do
+    # Starts with a color for each pixel, then adds a fifth of the red range to the previous frame.
+    let(:shader) do
+      <<~SHADER
+        Glaze.shader(:accumulate) do
+          params { feedback :past }
+          fragment do |point, resolution, u|
+            u.time == 0.0 ? vec3(0.0, point / 5.0) : texture(u.past, (point + 0.5) / resolution).rgb + vec3(0.2, 0.0, 0.0)
+          end
+        end
+      SHADER
+    end
+
+    around do |example|
+      Dir.mktmpdir { |directory| Dir.chdir(directory) { example.run } }
+    end
+
+    before do
+      require "rlsl"
+      File.write("accumulate.rb", shader)
+    end
+
+    def require_cpu_textures
+      skip "feedback params need rlsl newer than 1.0.1" unless RLSL::UniformTypes.compiled_types.include?(:sampler2D)
+    end
+
+    def colors(image) = [image[0, 0], image[2, 1]].map { |color| color.first(3) }
+
+    it "gives each frame the previous one, unmoved and unfaded" do
+      require_cpu_textures
+      runner = Glaze::Runners::CPU.new(Glaze.load_file("accumulate.rb"))
+      render = ->(time) { colors(runner.render(width: 3, height: 2, time: time)) }
+
+      expect(render.(0.0)).to eq([[0, 0, 51], [0, 102, 0]])
+      expect([1.0, 2.0, 3.0].map(&render).last).to eq([[153, 0, 51], [153, 102, 0]])
+    end
+
+    it "repeats a paused frame and starts over when time goes back" do
+      require_cpu_textures
+      runner = Glaze::Runners::CPU.new(Glaze.load_file("accumulate.rb"))
+      reds = [1.0, 2.0, 2.0, 3.0, 0.5].map { |time| runner.render(width: 1, height: 1, time: time)[0, 0].first }
+
+      expect(reds).to eq([51, 102, 102, 153, 51])
+    end
+
+    it "renders the frames before a screenshot" do
+      require_cpu_textures
+      Glaze.capture(Glaze.load_file("accumulate.rb"), "shot.png", time: 0.05, size: [3, 2])
+
+      expect(colors(Tessel.read("shot.png"))).to eq([[153, 0, 51], [153, 102, 0]])
+    end
+
+    it "uses the CPU renderer in a window with Metal" do
+      require "rbgl"
+      require_cpu_textures
+      window = double("window", metal_available?: true, native_handle: :handle, close: nil, poll_events_raw: [])
+      allow(RBGL::GUI::Window).to receive(:new).and_return(window)
+      allow(window).to receive(:should_close?).and_return(false, true)
+      expect(window).to receive(:set_pixels).once
+
+      Glaze.run_file("accumulate.rb", width: 1, height: 1)
+      allow(window).to receive(:should_close?).and_return(false, true)
+      expect { Glaze.run_file("accumulate.rb", width: 1, height: 1, renderer: :metal) }.to raise_error(Glaze::Error, "feedback params require the CPU renderer")
+    end
+
+    it "names the rlsl version that it needs" do
+      allow(RLSL::UniformTypes).to receive(:compiled_types).and_return(%i[float vec2])
+
+      expect { Glaze::Runners::CPU.new(Glaze.load_file("accumulate.rb")) }.to raise_error(Glaze::Error, "feedback params require rlsl newer than 1.0.1")
+    end
+
+    it "binds the previous frame between images in WebGPU exports" do
+      Tessel::Image.new(1, 1).write("noise.png")
+      File.write("mixed.rb", shader.sub("{ feedback :past }", "do\ntexture :first, file: 'noise.png'\nfeedback :past\ntexture :last, file: 'noise.png'\nend"))
+      Glaze.export_webgpu(Glaze.load_file("mixed.rb"), "mixed.html")
+      html = File.read("mixed.html")
+      images = JSON.parse(html[/const images = (\[.*\]);$/, 1])
+
+      expect(images.map { |image| image["name"] }).to eq(%w[first past last])
+      expect(images.map { |image| image.key?("data") ? :file : image["feedback"] }).to eq([:file, true, :file])
+      expect(html).to match(/@binding\(4\) var past/)
+    end
+  end
+
   it "generates an MSL input binding for the textured example" do
     definition = Glaze.load_file(File.expand_path("../examples/textured.rb", __dir__))
     expect(definition.rlsl_builder.build_metal_shader.msl_source).to include("[[texture(1)]]")

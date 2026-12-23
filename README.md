@@ -21,6 +21,7 @@ Glaze loads shader definitions written in Ruby, compiles them through RLSL, and 
 - CPU rendering for portable and headless workflows.
 - Metal rendering and GPU pixel capture on supported macOS hosts.
 - PNG screenshots, frame sequences, and standalone WebGPU HTML export.
+- Textures from PNG files, and feedback from the previous frame.
 - Typed parameters with defaults, ranges, steps, and an optional Twiddle panel.
 - Built-in uniforms for time, frame, mouse, resolution, and fragment position.
 
@@ -145,6 +146,28 @@ end
 ~~~
 
 Textures work in the Metal renderer and in WebGPU pages, which embed the image. The CPU renderer, and with it `glaze shot` and `glaze record`, needs a version of rlsl newer than 1.0.1 for them.
+
+A feedback parameter is a texture that holds the previous frame, for trails and other effects that build up over time:
+
+~~~ruby
+Glaze.shader(:trails) do
+  params { feedback :previous }
+
+  fragment do |point, resolution, uniforms|
+    trail = texture(uniforms.previous, (point + 0.5) / resolution).rgb * 0.95 - 1.0 / 255.0
+    position = (point * 2.0 - resolution) / resolution.y
+    center = vec2(cos(uniforms.time * 2.0), sin(uniforms.time * 3.0)) * 0.7
+    glow = smoothstep(0.12, 0.08, length(position - center))
+    max(trail, vec3(1.0, 0.6, 0.2) * glow)
+  end
+end
+~~~
+
+- Add 0.5 to the point to read the same pixel. Without it, the image drifts by half a pixel in each frame.
+- The previous frame is black at the start and after pressing R. To draw a first image, test `uniforms.frame < 2`.
+- Colors have 8 bits per channel. A trail that is only multiplied stops fading before it is black, so the example also subtracts one level.
+- Feedback works in WebGPU pages and in the CPU renderer, which `glaze run` then selects and which needs a version of rlsl newer than 1.0.1. The Metal renderer does not support it.
+- `glaze shot --time` first renders the frames before that time, at 60 frames per second.
 
 ## Development
 

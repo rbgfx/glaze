@@ -6,6 +6,8 @@
 - Parse the watched shader only when its contents change instead of on every frame.
 - Reload when an edit only joins or splits lines and that changes the expression.
 - Use every `functions` and `helpers` block of a shader instead of only the last one.
+- Save the displayed frame, with its mouse position and frame number, when `s` is pressed.
+- Keep the session running when a screenshot cannot be saved.
 
 ## [0.1.2] - 2026-09-26
 

@@ -6,6 +6,23 @@ require "rbconfig"
 require "flipbook"
 
 RSpec.describe Glaze do
+  # Each step is the event list of one frame, or a callable that runs before the frame and may return events.
+  def run_session(path, *steps, **options)
+    require "rbgl"
+    frames = []
+    window = double("window", metal_available?: false, close: nil)
+    allow(RBGL::GUI::Window).to receive(:new).and_return(window)
+    allow(window).to receive(:should_close?) { frames.length == steps.length }
+    allow(window).to receive(:poll_events_raw) do
+      step = steps[frames.length]
+      events = step.respond_to?(:call) ? step.call : step
+      events.is_a?(Array) ? events : []
+    end
+    allow(window).to receive(:set_pixels) { |bytes| frames << bytes }
+    Glaze.run_file(path, width: 2, height: 2, fps: 1000, **options)
+    frames
+  end
+
   def stub_metaco
     Object.send(:remove_const, :Metaco) if Object.autoload?(:Metaco)
     stub_const("Metaco", Module.new)
@@ -290,6 +307,35 @@ RSpec.describe Glaze do
         Glaze.run_file(path, width: 2, height: 2, backend: :file)
         shot = Dir["shots/*.png"].fetch(0)
         expect(Tessel.read(shot).metadata["glaze:source"]).to eq(File.read(path))
+      end
+    end
+  end
+
+  it "saves the displayed frame when s is pressed" do
+    Dir.mktmpdir do |directory|
+      Dir.chdir(directory) do
+        File.write("mouse.rb", <<~SHADER)
+          Glaze.shader(:mouse) do
+            fragment { |_p, _r, u| vec3(u.mouse.x * 0.4, u.frame * 0.2, 0.0) }
+          end
+        SHADER
+        frames = run_session("mouse.rb", [{ type: :mouse_move, x: 1, y: 0 }], [{ type: :key_press, key: :s }])
+
+        expect(frames.last.unpack("C4")).to eq([102, 102, 0, 255])
+        expect(Tessel.read(Dir["shots/*.png"].fetch(0)).bytes).to eq(frames.last)
+      end
+    end
+  end
+
+  it "keeps running when a screenshot cannot be saved" do
+    path = File.expand_path("../examples/gradient.rb", __dir__)
+    Dir.mktmpdir do |directory|
+      Dir.chdir(directory) do
+        File.write("shots", "not a directory")
+        frames = nil
+
+        expect { frames = run_session(path, [{ type: :key_press, key: :s }], []) }.to output(/screenshot failed/).to_stderr
+        expect(frames.length).to eq(2)
       end
     end
   end

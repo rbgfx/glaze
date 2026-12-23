@@ -325,18 +325,10 @@ module Glaze
           end
           clock.tick
           image = runner.render(width: @width, height: @height, time: clock.time, frame: clock.frame, mouse: input.mouse, params: params.values)
+          save_screenshot(runner, image, params) if save_shot
           draw_hud(image, runner.definition, params, reload_error) if show_hud && image
           panel&.render(image, events: events, values: params.values)
           window.set_pixels(image.bytes) if image
-          if save_shot
-            FileUtils.mkdir_p("shots")
-            destination = File.join("shots", "#{runner.definition.name}-#{Time.now.strftime('%Y%m%d-%H%M%S')}.png")
-            if runner.is_a?(Metal)
-              Glaze.save_capture(runner.read_image(@width, @height), runner.definition, destination, params: params.values)
-            else
-              Glaze.capture(runner.definition, destination, time: clock.time, params: params.values, size: [@width, @height])
-            end
-          end
           delay = 1.0 / @fps - (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started)
           sleep(delay) if delay.positive? && @backend != :file
         end
@@ -346,6 +338,15 @@ module Glaze
       end
 
       private
+
+      def save_screenshot(runner, image, params)
+        image = runner.read_image(@width, @height) if runner.is_a?(Metal)
+        FileUtils.mkdir_p("shots")
+        destination = File.join("shots", "#{runner.definition.name}-#{Time.now.strftime('%Y%m%d-%H%M%S')}.png")
+        Glaze.save_capture(image, runner.definition, destination, params: params.values)
+      rescue StandardError => e
+        warn "screenshot failed: #{e.message}"
+      end
 
       def draw_hud(image, definition, params, reload_error)
         require "glyphic"

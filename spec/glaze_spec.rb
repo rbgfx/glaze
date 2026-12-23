@@ -311,6 +311,29 @@ RSpec.describe Glaze do
     end
   end
 
+  it "keeps rendering the last good shader when a reload cannot require a library" do
+    source = "Glaze.shader(:solid) do\n  fragment { |_p, _r, _u| vec3(0.2, 0.4, 0.6) }\nend\n"
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "solid.rb")
+      File.write(path, source)
+      frames = nil
+      break_shader = -> { File.write(path, "require 'glaze_missing_library'\n#{source}") }
+
+      expect { frames = run_session(path, [], break_shader, []) }.to output(/reload failed: .*glaze_missing_library/).to_stderr
+      expect(frames.length).to eq(3)
+    end
+  end
+
+  it "loads a relative shader file named like a Ruby library" do
+    Dir.mktmpdir do |directory|
+      Dir.chdir(directory) do
+        File.write("logger.rb", "Glaze.shader(:from_shader_file) { fragment { 1.0 } }\n")
+
+        expect(Glaze.load_file("logger.rb").name).to eq(:from_shader_file)
+      end
+    end
+  end
+
   it "saves the displayed frame when s is pressed" do
     Dir.mktmpdir do |directory|
       Dir.chdir(directory) do

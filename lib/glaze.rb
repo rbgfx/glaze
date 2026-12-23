@@ -160,7 +160,7 @@ module Glaze
 
     def load(path)
       Result.new(definition: Glaze.load_file(path))
-    rescue SyntaxError, StandardError => e
+    rescue StandardError => e
       Result.new(error: e, location: e.backtrace&.first)
     end
   end
@@ -318,7 +318,7 @@ module Glaze
               panel = ParamPanel.new(candidate.definition) if panel
               reload_error = nil
               warn "reloaded #{@path}"
-            rescue StandardError => e
+            rescue ScriptError, StandardError => e
               reload_error = e.message
               warn "reload failed: #{e.message}"
             end
@@ -565,10 +565,10 @@ module Glaze
   def load_file(path)
     definitions.clear
     File.read(path)
-    load(path, true)
+    load(File.expand_path(path), true)
     raise Error, "expected one Glaze.shader in #{path}, found #{definitions.length}" unless definitions.length == 1
     definitions.first.tap { |definition| definition.instance_variable_set(:@file, path) }
-  rescue SyntaxError, StandardError => e
+  rescue ScriptError, StandardError => e
     raise Error, "#{path}: #{e.message}"
   end
 

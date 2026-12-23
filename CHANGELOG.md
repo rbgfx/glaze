@@ -8,6 +8,8 @@
 - Use every `functions` and `helpers` block of a shader instead of only the last one.
 - Save the displayed frame, with its mouse position and frame number, when `s` is pressed.
 - Keep the session running when a screenshot cannot be saved.
+- Keep the last good frame when a reloaded shader raises `LoadError`.
+- Load a shader whose file name matches a Ruby library, such as `logger.rb`.
 
 ## [0.1.2] - 2026-09-26
 

@@ -194,6 +194,33 @@ RSpec.describe Glaze do
     end
   end
 
+  it "reloads when joining two lines turns them into one expression" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "shader.rb")
+      File.write(path, "Glaze.shader(:x) do\n  fragment do |p, r, u|\n    v = p.x\n    - r.x\n    vec3(v, v, v)\n  end\nend\n")
+      watcher = Glaze::Watcher.new(path)
+      watcher.changed?
+      File.write(path, File.read(path).sub("p.x\n    - r.x", "p.x - r.x"))
+
+      expect(watcher.changed?).to be(true)
+    end
+  end
+
+  it "detects a second save that keeps the size and modification time" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "shader.rb")
+      watcher = Glaze::Watcher.new(path)
+      saved_at = Time.now
+      changes = %w[0.1 0.2 0.3].map do |value|
+        File.write(path, "Glaze.shader(:x) { fragment { #{value} } }\n")
+        File.utime(saved_at, saved_at, path)
+        watcher.changed?
+      end
+
+      expect(changes).to eq([true, true, true])
+    end
+  end
+
   it "keeps running when a backend reports an unmapped numeric key" do
     require "rbgl"
     window = double("window")

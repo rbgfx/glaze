@@ -3,6 +3,8 @@
 ## Unreleased
 
 - Convert CPU-rendered frames to RGBA in less than half the time.
+- Parse the watched shader only when its contents change instead of on every frame.
+- Reload when an edit only joins or splits lines and that changes the expression.
 
 ## [0.1.2] - 2026-09-26
 

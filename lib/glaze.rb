@@ -1,7 +1,6 @@
 # frozen_string_literal: true
 
 require "json"
-require "digest"
 require "fileutils"
 require "cgi"
 require "ripper"
@@ -250,11 +249,11 @@ module Glaze
 
       def run
         require "rbgl"
+        watcher = Watcher.new(@path)
+        watcher.changed?
         loaded = Loader.new.load(@path)
         raise loaded.error unless loaded.ok?
         params = ParamState.new(loaded.definition)
-        watcher = Watcher.new(@path)
-        watcher.changed?
         options = @backend == :file ? { format: :ppm, output_dir: @output_dir, max_frames: @frames || 1 } : {}
         window = RBGL::GUI::Window.new(width: @width, height: @height, title: "glaze: #{loaded.definition.name}", backend: @backend, **options)
         metal = @renderer == :metal || (@renderer == :auto && window.metal_available?)
@@ -441,11 +440,16 @@ module Glaze
   class Watcher
     def initialize(path)
       @path = path
+      @source = nil
       @signature = nil
     end
 
     def changed?
-      signature = normalized_signature
+      source = File.read(@path)
+      return false if source == @source
+
+      @source = source
+      signature = normalized_signature(source)
       changed = signature != @signature
       @signature = signature
       changed
@@ -455,11 +459,10 @@ module Glaze
 
     private
 
-    def normalized_signature
-      tokens = Ripper.lex(File.read(@path)).reject { |(_, type, _, _)| %i[on_sp on_nl on_ignored_nl on_comment].include?(type) }
-      Digest::SHA256.hexdigest(tokens.map { |(_, type, text, _)| "#{type}:#{text}" }.join)
-    rescue SyntaxError, EncodingError
-      Digest::SHA256.file(@path).hexdigest
+    # The parse tree without token positions ignores comments and layout, but not line breaks that end a statement.
+    def normalized_signature(source)
+      tree = Ripper.sexp_raw(source)
+      tree ? tree.inspect.gsub(/", \[\d+, \d+\]\]/, '"]') : source
     end
   end
 

@@ -86,6 +86,8 @@ While `glaze run` shows a window, press these keys:
 | H | Show or hide the parameter display |
 | S | Save the frame to `shots/` |
 
+The CPU renderer shows the selected parameter in the window, and the Metal renderer prints it to the terminal. `glaze run --panel` adds sliders and uses the CPU renderer.
+
 Reloading the file keeps the tuned values. If you edit a default in the file, the new default replaces the tuned value.
 
 Each screenshot stores the shader source and the parameter values. Continue from one with `--from-png`:

@@ -296,6 +296,8 @@ module Glaze
         @params = params
         raise ArgumentError, "unknown RBGL backend: #{@backend}" unless %i[auto file cocoa x11 wayland].include?(@backend)
         raise ArgumentError, "renderer must be :auto, :cpu, or :metal" unless %i[auto cpu metal].include?(@renderer)
+        raise ArgumentError, "the parameter panel requires the CPU renderer" if @panel && @renderer == :metal
+        @renderer = :cpu if @panel
         raise ArgumentError, "fps must be positive" unless @fps.positive?
       end
 
@@ -312,11 +314,12 @@ module Glaze
         raise LoadError, "Metal backend is unavailable" if metal && !window.metal_available?
         renderer = metal ? Metal : CPU
         runner = renderer == Metal ? Metal.new(loaded.definition, window.native_handle) : CPU.new(loaded.definition)
-        panel = @panel && renderer == CPU ? ParamPanel.new(loaded.definition) : nil
+        panel = @panel ? ParamPanel.new(loaded.definition) : nil
         input = InputState.new(width: @width, height: @height)
         clock = Clock.new
         show_hud = true
         reload_error = nil
+        printed_status = nil
         until window.should_close?
           started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
           save_shot = false
@@ -362,7 +365,14 @@ module Glaze
           clock.tick
           image = runner.render(width: @width, height: @height, time: clock.time, frame: clock.frame, mouse: input.mouse, params: params.values)
           save_screenshot(runner, image, params) if save_shot
-          draw_hud(image, runner.definition, params, reload_error) if show_hud && image
+          if image
+            draw_hud(image, runner.definition, params, reload_error) if show_hud
+          elsif show_hud
+            # The Metal renderer draws straight to the window, so the parameter goes to the terminal.
+            status = param_status(runner.definition, params)
+            warn status if status && status != printed_status
+            printed_status = status
+          end
           panel&.render(image, events: events, values: params.values)
           window.set_pixels(image.bytes) if image
           delay = 1.0 / @fps - (Process.clock_gettime(Process::CLOCK_MONOTONIC) - started)
@@ -384,14 +394,17 @@ module Glaze
         warn "screenshot failed: #{e.message}"
       end
 
+      def param_status(definition, params)
+        parameter = definition.params[params.selected]
+        return unless parameter
+
+        value = params.values[parameter.name]
+        "#{parameter.name}: #{value.is_a?(Float) ? value.round(6) : value.inspect}"
+      end
+
       def draw_hud(image, definition, params, reload_error)
         require "glyphic"
-        parameter = definition.params[params.selected]
-        text = if reload_error
-          "reload failed: #{reload_error}"
-        elsif parameter
-          "#{parameter.name}: #{params.values[parameter.name].inspect}"
-        end
+        text = reload_error ? "reload failed: #{reload_error}" : param_status(definition, params)
         return unless text
 
         image.fill_rect(0, 0, image.width, [20, image.height].min, [0, 0, 0, 190], blend: :alpha)

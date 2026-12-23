@@ -477,6 +477,40 @@ RSpec.describe Glaze do
     end
   end
 
+  it "prints the selected parameter when the Metal renderer owns the window" do
+    require "rbgl"
+    window = double("window", metal_available?: true, native_handle: :handle, close: nil)
+    allow(RBGL::GUI::Window).to receive(:new).and_return(window)
+    press = ->(key) { [{ type: :key_press, key: key }] }
+    steps = [[], press.call(:right), press.call(:right), [], press.call(:h) + press.call(:right)]
+    allow(window).to receive(:should_close?) { steps.empty? }
+    allow(window).to receive(:poll_events_raw) { steps.shift }
+    allow(Glaze::Runners::Metal).to receive(:new) { |definition, _handle| double(definition: definition, render: nil) }
+
+    expect do
+      Glaze.run_file(File.expand_path("../examples/plasma.rb", __dir__), width: 2, height: 2, fps: 1000)
+    end.to output("speed: 1.0\nspeed: 1.1\nspeed: 1.2\n").to_stderr
+  end
+
+  it "renders the parameter panel on the CPU even when Metal is available" do
+    require "rbgl"
+    window = double("window", metal_available?: true, close: nil, poll_events_raw: [])
+    allow(RBGL::GUI::Window).to receive(:new).and_return(window)
+    allow(window).to receive(:should_close?).and_return(false, true)
+    frames = []
+    allow(window).to receive(:set_pixels) { |bytes| frames << bytes }
+    path = File.expand_path("../examples/plasma.rb", __dir__)
+    options = { width: 200, height: 120, params: { speed: 0.0 } }
+
+    Glaze.run_file(path, panel: true, **options)
+    allow(window).to receive(:should_close?).and_return(false, true)
+    Glaze.run_file(path, renderer: :cpu, **options)
+
+    expect(frames.length).to eq(2)
+    expect(frames.first).not_to eq(frames.last)
+    expect { Glaze.run_file(path, panel: true, renderer: :metal, **options) }.to raise_error(ArgumentError, /panel requires the CPU renderer/)
+  end
+
   it "loads a relative shader file named like a Ruby library" do
     Dir.mktmpdir do |directory|
       Dir.chdir(directory) do

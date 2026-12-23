@@ -12,6 +12,8 @@
 - Reload when an edit only joins or splits lines and that changes the expression.
 - Use every `functions` and `helpers` block of a shader instead of only the last one.
 - Save the displayed frame, with its mouse position and frame number, when `s` is pressed.
+- Print the selected parameter to the terminal with the Metal renderer, which has no parameter display.
+- Use the CPU renderer for `glaze run --panel`, which showed no panel with Metal.
 - Keep the session running when a screenshot cannot be saved.
 - Keep the last good frame when a reloaded shader raises `LoadError`.
 - Load a shader whose file name matches a Ruby library, such as `logger.rb`.

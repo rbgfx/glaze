@@ -571,7 +571,6 @@ RSpec.describe Glaze do
       expect(runner.read_image(1, 1).bytes).to eq(image.bytes)
       expect(metaco).to receive(:texture_destroy).with(:texture)
       runner.close
-      expect { Glaze::Runners::CPU.new(definition) }.to raise_error(Glaze::Error, /Metal/)
     end
   end
 
@@ -590,6 +589,20 @@ RSpec.describe Glaze do
 
       expect { Glaze::Runners::Metal.new(definition, :handle) }.to raise_error(RuntimeError, "bad shader")
     end
+  end
+
+  it "renders the textured example on the CPU if the installed rlsl supports it" do
+    require "rlsl"
+    definition = Glaze.load_file(File.expand_path("../examples/textured.rb", __dir__))
+    unless RLSL::UniformTypes.compiled_types.include?(:sampler2D)
+      expect { Glaze::Runners::CPU.new(definition) }.to raise_error(Glaze::Error, /Metal renderer or rlsl newer/)
+      next
+    end
+
+    image = Glaze::Runners::CPU.new(definition).render(width: 4, height: 4)
+
+    # The bottom left pixel reads the first texel of the image.
+    expect([image[0, 3], image[3, 3], image[0, 0]]).to eq([[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 255]])
   end
 
   it "generates an MSL input binding for the textured example" do

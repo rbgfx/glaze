@@ -139,6 +139,14 @@ module Glaze
       end
     end
 
+    # Reads the images of the texture params, whose paths are relative to the shader file.
+    def texture_images
+      base = @file ? File.dirname(@file) : "."
+      @params.select { |param| param.type == :sampler2D }.to_h do |param|
+        [param.name, Tessel.read(File.expand_path(param.file, base))]
+      end
+    end
+
     def rlsl_builder
       require "rlsl"
       definition = self
@@ -199,6 +207,8 @@ module Glaze
         @ui.frame(events: events) do |ui|
           ui.window("Parameters") do
             @definition.params.each do |param|
+              next if param.type == :sampler2D
+
               if param.range && %i[float int].include?(param.type)
                 values[param.name] = ui.slider(param.name.to_s, values[param.name], param.range.begin..param.maximum)
               else
@@ -215,15 +225,19 @@ module Glaze
       attr_reader :definition
 
       def initialize(definition)
-        raise Error, "texture params require the Metal runner" if definition.params.any? { |param| param.type == :sampler2D }
+        require "rlsl"
+        if definition.params.any? { |param| param.type == :sampler2D } && !RLSL::UniformTypes.compiled_types.include?(:sampler2D)
+          raise Error, "texture params require the Metal renderer or rlsl newer than 1.0.1"
+        end
         @definition = definition
+        @textures = definition.texture_images
         @shader = rgba_builder(definition).compile_and_load
       end
 
       def render(width:, height:, time: 0.0, frame: 0, mouse: [0.0, 0.0, 0.0, 0.0], params: {})
         buffer = "\0".b * (width * height * 4)
         uniforms = @definition.params.to_h { |param| [param.name, params.fetch(param.name, param.default)] }
-        @shader.render(buffer, width, height, uniforms.merge(time: time, frame: frame, mouse: mouse))
+        @shader.render(buffer, width, height, uniforms.merge(time: time, frame: frame, mouse: mouse, **@textures))
         Tessel::Image.from_rgba(width, height, buffer)
       end
 
@@ -255,11 +269,8 @@ module Glaze
         @handle = handle
         @textures = {}
         begin
-          base = File.dirname(File.expand_path(definition.instance_variable_get(:@file) || "."))
-          definition.params.each do |param|
-            next unless param.type == :sampler2D
-            image = Tessel.read(File.expand_path(param.file, base))
-            @textures[param.name] = Metaco.texture_create(handle, image.width, image.height, image.bytes)
+          definition.texture_images.each do |name, image|
+            @textures[name] = Metaco.texture_create(handle, image.width, image.height, image.bytes)
           end
           @shader = definition.rlsl_builder.build_metal_shader
           @shader.prepare(handle)
@@ -396,7 +407,7 @@ module Glaze
 
       def param_status(definition, params)
         parameter = definition.params[params.selected]
-        return unless parameter
+        return if parameter.nil? || parameter.type == :sampler2D
 
         value = params.values[parameter.name]
         "#{parameter.name}: #{value.is_a?(Float) ? value.round(6) : value.inspect}"
@@ -570,11 +581,8 @@ module Glaze
       def write(definition, path, params: {})
         values = definition.param_values(params)
         value_params = definition.params.reject { |param| param.type == :sampler2D }
-        texture_params = definition.params.select { |param| param.type == :sampler2D }
-        base = File.dirname(File.expand_path(definition.instance_variable_get(:@file) || "."))
-        images = texture_params.map do |param|
-          image = Tessel.read(File.expand_path(param.file, base))
-          { name: param.name, data: "data:image/png;base64,#{[Tessel::PNG.encode(image)].pack('m0')}" }
+        images = definition.texture_images.map do |name, image|
+          { name: name, data: "data:image/png;base64,#{[Tessel::PNG.encode(image)].pack('m0')}" }
         end
         layout = UniformLayout.build([
           Param.new(name: :resolution, type: :vec2),

@@ -128,8 +128,21 @@ Glaze.shader(:gradient) do
 end
 ~~~
 
-Fragments use rlsl syntax. Texture parameters are supported by the Metal
-runner; the WebGPU exporter embeds the referenced PNG bytes in its HTML.
+Fragments use rlsl syntax.
+
+A texture parameter names a PNG file relative to the shader file:
+
+~~~ruby
+Glaze.shader(:textured) do
+  params { texture :noise, file: "noise.png" }
+
+  fragment do |point, resolution, uniforms|
+    texture(uniforms.noise, point / resolution).rgb
+  end
+end
+~~~
+
+Textures work in the Metal renderer and in WebGPU pages, which embed the image. The CPU renderer, and with it `glaze shot` and `glaze record`, needs a version of rlsl newer than 1.0.1 for them.
 
 ## Development
 

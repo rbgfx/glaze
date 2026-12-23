@@ -19,6 +19,9 @@
 - Load a shader whose file name matches a Ruby library, such as `logger.rb`.
 - Keep tuned parameters and the selected parameter across reloads. An edited default replaces the tuned value.
 - Keep adjusted parameters inside exclusive ranges and inside fractional ranges of `int` parameters.
+- Render texture params with the CPU renderer, and so in `glaze shot` and `glaze record`, with rlsl versions newer than 1.0.1.
+- Find texture files relative to the current directory instead of its parent for shaders that `Glaze.load_file` did not load.
+- Hide texture params, which cannot be tuned, from the parameter display and the panel.
 - Draw exported WebGPU pages whose shader uses no uniforms, such as `examples/gradient.rb` and new files from `glaze new`, and pages with textures. Both stayed black.
 - Show WebGPU errors in exported pages.
 - Correct the shader examples in the README and on the project page, which did not compile.

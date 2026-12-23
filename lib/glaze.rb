@@ -243,7 +243,36 @@ module Glaze
       end
     end
 
+    # Holds what the feedback params of a runner read.
+    module Feedback
+      BLACK = Tessel::Image.new(1, 1, fill: [0, 0, 0, 255])
+      private_constant :BLACK
+
+      private
+
+      # Rendering the same time again, as a paused window does, reads the same frame again.
+      # Going back in time starts over.
+      def previous_frame(time)
+        @previous = @latest.nil? || time < @time ? BLACK : @latest unless time == @time
+        @time = time
+        @previous
+      end
+
+      # Texture rows start at v = 0, which is the bottom of the frame.
+      def keep_frame(image)
+        row = image.width * 4
+        bytes = (image.height - 1).downto(0).map { |y| image.bytes.byteslice(y * row, row) }.join
+        @latest = Tessel::Image.from_rgba(image.width, image.height, bytes)
+      end
+
+      def bind_feedback(texture)
+        @definition.params.select(&:feedback?).to_h { |param| [param.name, texture] }
+      end
+    end
+
     class CPU
+      include Feedback
+
       attr_reader :definition
 
       def initialize(definition)
@@ -253,7 +282,6 @@ module Glaze
           raise Error, "texture params require the Metal renderer or rlsl newer than 1.0.1"
         end
         @definition = definition
-        @time = -Float::INFINITY
         @textures = definition.texture_images
         @shader = rgba_builder(definition).compile_and_load
       end
@@ -261,30 +289,12 @@ module Glaze
       def render(width:, height:, time: 0.0, frame: 0, mouse: [0.0, 0.0, 0.0, 0.0], params: {})
         buffer = "\0".b * (width * height * 4)
         uniforms = @definition.params.to_h { |param| [param.name, params.fetch(param.name, param.default)] }
-        textures = @definition.feedback? ? @textures.merge(previous_frame(time)) : @textures
+        textures = @definition.feedback? ? @textures.merge(bind_feedback(previous_frame(time))) : @textures
         @shader.render(buffer, width, height, uniforms.merge(time: time, frame: frame, mouse: mouse, **textures))
-        Tessel::Image.from_rgba(width, height, buffer).tap { |image| @latest = bottom_up(image) if @definition.feedback? }
+        Tessel::Image.from_rgba(width, height, buffer).tap { |image| keep_frame(image) if @definition.feedback? }
       end
 
       private
-
-      BLACK = Tessel::Image.new(1, 1, fill: [0, 0, 0, 255])
-      private_constant :BLACK
-
-      # Rendering the same time again, as a paused window does, reads the same frame again.
-      # Going back in time starts over.
-      def previous_frame(time)
-        @previous = time < @time || @latest.nil? ? BLACK : @latest unless time == @time
-        @time = time
-        @definition.params.select(&:feedback?).to_h { |param| [param.name, @previous] }
-      end
-
-      # Texture rows start at v = 0, which is the bottom of the frame.
-      def bottom_up(image)
-        row = image.width * 4
-        bytes = (image.height - 1).downto(0).map { |y| image.bytes.byteslice(y * row, row) }.join
-        Tessel::Image.from_rgba(image.width, image.height, bytes)
-      end
 
       # rlsl's C renderer writes BGRA, while Tessel and RBGL use RGBA.
       # Swapping red and blue in the shader is much cheaper than converting each frame.
@@ -308,10 +318,17 @@ module Glaze
     end
 
     class Metal
+      include Feedback
+
       attr_reader :definition
 
+      # metaco has textures since version 0.3.0.
+      def self.supports?(definition)
+        definition.params.none? { |param| param.type == :sampler2D } || Metaco.respond_to?(:texture_create)
+      end
+
       def initialize(definition, handle)
-        raise Error, "feedback params require the CPU renderer" if definition.feedback?
+        raise Error, "texture and feedback params require metaco 0.3.0 or newer" unless self.class.supports?(definition)
         @definition = definition
         @handle = handle
         @textures = {}
@@ -329,7 +346,9 @@ module Glaze
 
       def render(width:, height:, time: 0.0, frame: 0, mouse: [0.0, 0.0, 0.0, 0.0], params: {})
         uniforms = @definition.params.reject { |param| param.type == :sampler2D }.to_h { |param| [param.name, params.fetch(param.name, param.default)] }
-        @shader.render_metal(@handle, width, height, uniforms.merge(time: time, frame: frame, mouse: mouse), textures: @textures)
+        textures = @definition.feedback? ? @textures.merge(bind_feedback(upload(previous_frame(time)))) : @textures
+        @shader.render_metal(@handle, width, height, uniforms.merge(time: time, frame: frame, mouse: mouse), textures: textures)
+          .tap { keep_frame(read_image(width, height)) if @definition.feedback? }
       end
 
       def read_image(width, height)
@@ -337,8 +356,25 @@ module Glaze
       end
 
       def close
-        @textures.each_value { |texture| Metaco.texture_destroy(texture) }
+        [*@textures.values, *@feedback].each { |texture| Metaco.texture_destroy(texture) }
         @textures.clear
+        @feedback = @uploaded = nil
+      end
+
+      private
+
+      def upload(image)
+        return @feedback if image.equal?(@uploaded)
+
+        if @uploaded && [image.width, image.height] == [@uploaded.width, @uploaded.height]
+          Metaco.texture_update(@feedback, image.bytes)
+        else
+          Metaco.texture_destroy(@feedback) if @feedback
+          @feedback = nil
+          @feedback = Metaco.texture_create(@handle, image.width, image.height, image.bytes)
+        end
+        @uploaded = image
+        @feedback
       end
     end
 
@@ -369,7 +405,7 @@ module Glaze
         params = ParamState.new(loaded.definition, loaded.definition.param_values(@params))
         options = @backend == :file ? { format: :ppm, output_dir: @output_dir, max_frames: @frames || 1 } : {}
         window = RBGL::GUI::Window.new(width: @width, height: @height, title: "glaze: #{loaded.definition.name}", backend: @backend, **options)
-        metal = @renderer == :metal || (@renderer == :auto && !loaded.definition.feedback? && window.metal_available?)
+        metal = @renderer == :metal || (@renderer == :auto && window.metal_available? && Metal.supports?(loaded.definition))
         raise LoadError, "Metal backend is unavailable" if metal && !window.metal_available?
         renderer = metal ? Metal : CPU
         runner = renderer == Metal ? Metal.new(loaded.definition, window.native_handle) : CPU.new(loaded.definition)

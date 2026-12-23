@@ -20,7 +20,8 @@
 - Keep tuned parameters and the selected parameter across reloads. An edited default replaces the tuned value.
 - Keep adjusted parameters inside exclusive ranges and inside fractional ranges of `int` parameters.
 - Render texture params with the CPU renderer, and so in `glaze shot` and `glaze record`, with rlsl versions newer than 1.0.1.
-- Read the previous frame with a `feedback` param, for trails and other effects that build up. It needs the CPU renderer with an rlsl version newer than 1.0.1, or a WebGPU page.
+- Read the previous frame with a `feedback` param, for trails and other effects that build up. It works in WebGPU pages, in the Metal renderer with metaco 0.3.0 or newer, and in the CPU renderer with an rlsl version newer than 1.0.1.
+- Use the CPU renderer in windows, or report the version that is needed, when the installed metaco has no textures.
 - Find texture files relative to the current directory instead of its parent for shaders that `Glaze.load_file` did not load.
 - Find the textures of a screenshot with `glaze run --from-png`, which looked for them in the temporary directory.
 - Hide texture params, which cannot be tuned, from the parameter display and the panel.

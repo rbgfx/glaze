@@ -145,7 +145,7 @@ Glaze.shader(:textured) do
 end
 ~~~
 
-Textures work in the Metal renderer and in WebGPU pages, which embed the image. The CPU renderer, and with it `glaze shot` and `glaze record`, needs a version of rlsl newer than 1.0.1 for them.
+Textures work in WebGPU pages, which embed the image, and in the Metal renderer with metaco 0.3.0 or newer. The CPU renderer, and with it `glaze shot` and `glaze record`, needs a version of rlsl newer than 1.0.1 for them.
 
 A feedback parameter is a texture that holds the previous frame, for trails and other effects that build up over time:
 
@@ -166,7 +166,7 @@ end
 - Add 0.5 to the point to read the same pixel. Without it, the image drifts by half a pixel in each frame.
 - The previous frame is black at the start and after pressing R. To draw a first image, test `uniforms.frame < 2`.
 - Colors have 8 bits per channel. A trail that is only multiplied stops fading before it is black, so the example also subtracts one level.
-- Feedback works in WebGPU pages and in the CPU renderer, which `glaze run` then selects and which needs a version of rlsl newer than 1.0.1. The Metal renderer does not support it.
+- Feedback works in WebGPU pages, in the Metal renderer with metaco 0.3.0 or newer, and in the CPU renderer with a version of rlsl newer than 1.0.1.
 - `glaze shot --time` first renders the frames before that time, at 60 frames per second.
 
 ## Development

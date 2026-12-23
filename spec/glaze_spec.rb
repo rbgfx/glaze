@@ -677,9 +677,41 @@ RSpec.describe Glaze do
       expect(colors(Tessel.read("shot.png"))).to eq([[153, 0, 51], [153, 102, 0]])
     end
 
-    it "uses the CPU renderer in a window with Metal" do
+    it "binds what the Metal renderer drew last, and releases it" do
+      metaco = stub_metaco
+      uploads = {}
+      allow(metaco).to receive(:texture_create) { |_handle, width, height, bytes| uploads[[width, height]] = bytes; :"texture_#{width}x#{height}" }
+      allow(metaco).to receive(:texture_update) { |texture, bytes| uploads[texture] = bytes }
+      allow(metaco).to receive(:texture_destroy)
+      drawn = nil
+      allow(metaco).to receive(:read_pixels) { drawn }
+      metal_shader = double("Metal shader", prepare: nil)
+      definition = Glaze.load_file("accumulate.rb")
+      allow(definition).to receive(:rlsl_builder).and_return(double(build_metal_shader: metal_shader))
+      bound = []
+      allow(metal_shader).to receive(:render_metal) { |*, textures:| bound << textures; nil }
+      runner = Glaze::Runners::Metal.new(definition, :handle)
+      draw = lambda do |time, rows|
+        drawn = rows.join.b
+        runner.render(width: 1, height: 2, time: time)
+      end
+
+      draw.(0.0, %w[AAAA BBBB])
+      draw.(1.0, %w[CCCC DDDD])
+      draw.(1.0, %w[EEEE FFFF])
+      expect(uploads).to eq([1, 1] => "\0\0\0\xff".b, [1, 2] => "BBBBAAAA")
+      draw.(2.0, %w[GGGG HHHH])
+      expect(uploads).to include(texture_1x2: "FFFFEEEE")
+      expect(bound).to eq([{ past: :texture_1x1 }, *[{ past: :texture_1x2 }] * 3])
+      expect(metaco).to have_received(:texture_destroy).with(:texture_1x1).once
+      runner.close
+      expect(metaco).to have_received(:texture_destroy).with(:texture_1x2).once
+    end
+
+    it "uses the CPU renderer in a window whose metaco has no textures" do
       require "rbgl"
       require_cpu_textures
+      stub_metaco
       window = double("window", metal_available?: true, native_handle: :handle, close: nil, poll_events_raw: [])
       allow(RBGL::GUI::Window).to receive(:new).and_return(window)
       allow(window).to receive(:should_close?).and_return(false, true)
@@ -687,7 +719,7 @@ RSpec.describe Glaze do
 
       Glaze.run_file("accumulate.rb", width: 1, height: 1)
       allow(window).to receive(:should_close?).and_return(false, true)
-      expect { Glaze.run_file("accumulate.rb", width: 1, height: 1, renderer: :metal) }.to raise_error(Glaze::Error, "feedback params require the CPU renderer")
+      expect { Glaze.run_file("accumulate.rb", width: 1, height: 1, renderer: :metal) }.to raise_error(Glaze::Error, "texture and feedback params require metaco 0.3.0 or newer")
     end
 
     it "names the rlsl version that it needs" do

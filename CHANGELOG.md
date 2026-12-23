@@ -10,6 +10,8 @@
 - Keep the session running when a screenshot cannot be saved.
 - Keep the last good frame when a reloaded shader raises `LoadError`.
 - Load a shader whose file name matches a Ruby library, such as `logger.rb`.
+- Keep tuned parameters and the selected parameter across reloads. An edited default replaces the tuned value.
+- Keep adjusted parameters inside exclusive ranges and inside fractional ranges of `int` parameters.
 
 ## [0.1.2] - 2026-09-26
 

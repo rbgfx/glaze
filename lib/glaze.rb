@@ -13,7 +13,13 @@ module Glaze
   BUILT_INS = %i[time frame mouse resolution frag_coord u].freeze
   TYPE_SIZES = { float: [4, 4], int: [4, 4], bool: [4, 4], vec2: [8, 8], vec3: [12, 16], vec4: [16, 16] }.freeze
 
-  Param = Struct.new(:name, :type, :default, :range, :step, :file, keyword_init: true)
+  Param = Struct.new(:name, :type, :default, :range, :step, :file, keyword_init: true) do
+    def maximum
+      return range.exclude_end? ? range.end.ceil - 1 : range.end.floor if type == :int
+
+      range.exclude_end? ? range.end.to_f.prev_float : range.end
+    end
+  end
 
   class ParamsContext
     attr_reader :params
@@ -180,8 +186,7 @@ module Glaze
           ui.window("Parameters") do
             @definition.params.each do |param|
               if param.range && %i[float int].include?(param.type)
-                maximum = param.range.exclude_end? ? param.range.end - (param.type == :int ? 1 : Float::EPSILON) : param.range.end
-                values[param.name] = ui.slider(param.name.to_s, values[param.name], param.range.begin..maximum)
+                values[param.name] = ui.slider(param.name.to_s, values[param.name], param.range.begin..param.maximum)
               else
                 ui.label("#{param.name}: #{values[param.name].inspect}")
               end
@@ -314,7 +319,7 @@ module Glaze
               previous_runner = runner
               runner = next_runner
               previous_runner.close if previous_runner.is_a?(Metal)
-              params = ParamState.new(candidate.definition)
+              params = params.carry_over(candidate.definition)
               panel = ParamPanel.new(candidate.definition) if panel
               reload_error = nil
               warn "reloaded #{@path}"
@@ -431,10 +436,23 @@ module Glaze
   class ParamState
     attr_reader :values, :selected
 
-    def initialize(definition)
-      @values = definition.params.to_h { |param| [param.name, param.default] }
+    def initialize(definition, values = {})
+      @values = definition.params.to_h { |param| [param.name, values.fetch(param.name, param.default)] }
       @params = definition.params
       @selected = 0
+    end
+
+    # Keeps the tuned values and the selection that still fit an edited definition.
+    # An edited default replaces the tuned value.
+    def carry_over(definition)
+      kept = definition.params.select do |param|
+        previous = @params.find { |candidate| candidate.name == param.name }
+        previous && previous.type == param.type && previous.default == param.default &&
+          (param.range.nil? || param.range.cover?(@values[param.name]))
+      end
+      state = self.class.new(definition, @values.slice(*kept.map(&:name)))
+      state.select(definition.params.index { |param| param.name == @params[@selected]&.name })
+      state
     end
 
     def select(index)
@@ -446,10 +464,7 @@ module Glaze
       return unless param && %i[float int].include?(param.type)
       step = param.step || (param.type == :int ? 1 : 0.01)
       value = @values[param.name] + amount.to_f * step
-      if param.range
-        maximum = param.range.exclude_end? ? param.range.end - (param.type == :int ? 1 : Float::EPSILON) : param.range.end
-        value = [[value, param.range.begin].max, maximum].min
-      end
+      value = [[value, param.range.begin].max, param.maximum].min if param.range
       @values[param.name] = param.type == :int ? value.round : value
     end
   end

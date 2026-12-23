@@ -217,6 +217,18 @@ RSpec.describe Glaze do
     expect(state.values[:value]).to eq(1)
   end
 
+  it "keeps adjusted values inside the declared range" do
+    [[:float, 3.0, 0.0...4.0], [:int, 1, 0..2.5], [:int, 1, 0...2.5]].each do |type, default, range|
+      definition = Glaze::Definition.new(:bounded)
+      definition.params { public_send(type, :value, default: default, range: range) }
+      state = Glaze::ParamState.new(definition)
+      state.adjust(1000)
+
+      expect(range).to cover(state.values[:value])
+      expect(state.values[:value]).to be > default
+    end
+  end
+
   it "rejects non-finite uniform defaults" do
     context = Glaze::ParamsContext.new
     [Float::INFINITY, -Float::INFINITY, Float::NAN].each do |value|
@@ -321,6 +333,32 @@ RSpec.describe Glaze do
 
       expect { frames = run_session(path, [], break_shader, []) }.to output(/reload failed: .*glaze_missing_library/).to_stderr
       expect(frames.length).to eq(3)
+    end
+  end
+
+  it "keeps tuned parameters across reloads until their default is edited" do
+    source = <<~SHADER
+      Glaze.shader(:tuned) do
+        params do
+          float :a, default: 0.2, step: 0.2
+          float :b, default: 0.2, step: 0.4
+        end
+        fragment { |_p, _r, u| vec3(u.a, u.b, 0.0) }
+      end
+    SHADER
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "tuned.rb")
+      File.write(path, source)
+      press = ->(key) { [{ type: :key_press, key: key }] }
+      hide_hud = press.call(:h)
+      edit_fragment = -> { File.write(path, source.sub("u.b, 0.0", "u.b, 1.0")) }
+      edit_default = -> { File.write(path, source.sub("u.b, 0.0", "u.b, 1.0").sub("a, default: 0.2", "a, default: 1.0")) }
+      frames = nil
+
+      expect do
+        frames = run_session(path, hide_hud + press.call(:right) + press.call(:down) + press.call(:right), edit_fragment, press.call(:right), edit_default)
+      end.to output.to_stderr
+      expect(frames.map { |frame| frame.unpack("C3") }).to eq([[102, 153, 0], [102, 153, 255], [102, 255, 255], [255, 255, 255]])
     end
   end
 

@@ -23,6 +23,11 @@ RSpec.describe Glaze do
     frames
   end
 
+  def glaze(*arguments)
+    root = File.expand_path("..", __dir__)
+    Open3.capture3(ENV.to_h, RbConfig.ruby, "-I#{root}/lib", File.join(root, "exe/glaze"), *arguments)
+  end
+
   def stub_metaco
     Object.send(:remove_const, :Metaco) if Object.autoload?(:Metaco)
     stub_const("Metaco", Module.new)
@@ -30,21 +35,6 @@ RSpec.describe Glaze do
 
   it "has a version number" do
     expect(Glaze::VERSION).not_to be nil
-  end
-
-  it "does not overwrite an existing shader when creating one" do
-    root = File.expand_path("..", __dir__)
-    Dir.mktmpdir do |directory|
-      FileUtils.mkdir_p(File.join(directory, "shaders"))
-      path = File.join(directory, "shaders", "existing.rb")
-      File.write(path, "my shader\n")
-
-      _stdout, _stderr, status = Open3.capture3(ENV.to_h, RbConfig.ruby, "-I#{root}/lib", File.join(root, "exe/glaze"),
-                                                "new", "existing", chdir: directory)
-
-      expect(status.success?).to be(false)
-      expect(File.read(path)).to eq("my shader\n")
-    end
   end
 
   it "collects params and renders a fragment" do
@@ -188,6 +178,65 @@ RSpec.describe Glaze do
     end
   end
 
+  describe "the command line" do
+    around do |example|
+      Dir.mktmpdir { |directory| Dir.chdir(directory) { example.run } }
+    end
+
+    it "does not overwrite an existing shader when creating one" do
+      FileUtils.mkdir_p("shaders")
+      File.write("shaders/existing.rb", "my shader\n")
+
+      _stdout, stderr, status = glaze("new", "existing")
+
+      expect(status.success?).to be(false)
+      expect(stderr).to include("shaders/existing.rb")
+      expect(File.read("shaders/existing.rb")).to eq("my shader\n")
+    end
+
+    it "describes its commands and their options" do
+      ["help", "--help"].each do |argument|
+        stdout, _stderr, status = glaze(argument)
+        expect(status.success?).to be(true)
+        expect(stdout).to include("glaze shot FILE", "glaze record FILE")
+      end
+      expect(glaze("--version").first).to eq("#{Glaze::VERSION}\n")
+      expect(glaze("shot", "--help").first).to include("--time SECONDS", "--size SIZE")
+      _stdout, stderr, status = glaze("shoot")
+      expect(stderr).to include("unknown command: shoot", "glaze shot FILE")
+      expect(status.success?).to be(false)
+    end
+
+    it "accepts options before the shader file" do
+      File.write("red.rb", "Glaze.shader(:red) { fragment { |_p, _r, _u| vec3(1.0, 0.0, 0.0) } }\n")
+
+      _stdout, stderr, status = glaze("shot", "--size", "2x1", "red.rb")
+
+      expect(status.success?).to be(true), stderr
+      expect(Tessel.read("shot.png")[1, 0]).to eq([255, 0, 0, 255])
+    end
+
+    it "reports mistakes on one line that names the file and line" do
+      File.write("unknown.rb", "Glaze.shader(:unknown) do\n  fragment do |p, _r, _u|\n    wiggle(p)\n  end\nend\n")
+      File.write("ruby_error.rb", "Glaze.shader(:ruby_error) do\n  frogment { 1 }\nend\n")
+      {
+        ["shot"] => "shader file is required",
+        ["export"] => "shader file is required",
+        ["shot", "missing.rb"] => "missing.rb: No such file",
+        ["shot", "unknown.rb", "--size", "640"] => "--size expected WIDTHxHEIGHT",
+        ["record", "unknown.rb", "--size", "0x10"] => "--size expected WIDTHxHEIGHT",
+        ["shot", "unknown.rb", "--bogus"] => "invalid option: --bogus",
+        ["shot", "unknown.rb"] => /Unknown shader function wiggle at .*unknown\.rb:3:\d+$/,
+        ["run", "ruby_error.rb"] => /\Aglaze: ruby_error\.rb:2: undefined method 'frogment'|\Aglaze: ruby_error\.rb:2: undefined method `frogment'/
+      }.each do |arguments, message|
+        _stdout, stderr, status = glaze(*arguments)
+
+        expect(status.exitstatus).to eq(1)
+        expect(stderr).to match(message).and match(/\Aglaze: .*\n\z/)
+      end
+    end
+  end
+
   describe "parameter values from the command line" do
     let(:shader) do
       <<~SHADER
@@ -206,11 +255,6 @@ RSpec.describe Glaze do
     end
 
     before { File.write("settable.rb", shader) }
-
-    def glaze(*arguments)
-      root = File.expand_path("..", __dir__)
-      Open3.capture3(ENV.to_h, RbConfig.ruby, "-I#{root}/lib", File.join(root, "exe/glaze"), *arguments)
-    end
 
     it "applies them to screenshots and restores them from the PNG" do
       _stdout, stderr, status = glaze("shot", "settable.rb", "--set", "gain=0.4", "--set", "offset=0.2,0.6", "--size", "1x1", "-o", "shot.png")
@@ -239,7 +283,7 @@ RSpec.describe Glaze do
         _stdout, stderr, status = glaze("shot", "settable.rb", "--set", assignment, "--size", "1x1")
 
         expect(status.success?).to be(false), assignment
-        expect(stderr).to match(/ArgumentError|TypeError|InvalidArgument/)
+        expect(stderr).to match(/\Aglaze: .*\n\z/)
         expect(File.exist?("shot.png")).to be(false)
       end
     end

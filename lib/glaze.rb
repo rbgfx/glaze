@@ -616,7 +616,8 @@ module Glaze
     raise Error, "expected one Glaze.shader in #{path}, found #{definitions.length}" unless definitions.length == 1
     definitions.first.tap { |definition| definition.instance_variable_set(:@file, path) }
   rescue ScriptError, StandardError => e
-    raise Error, "#{path}: #{e.message}"
+    line = e.backtrace_locations&.find { |location| location.absolute_path == File.expand_path(path) }&.lineno
+    raise Error, "#{[path, line].compact.join(":")}: #{e.message}"
   end
 
   def render(definition, width:, height:, time: 0.0, params: {})

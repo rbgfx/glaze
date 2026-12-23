@@ -63,6 +63,8 @@ glaze record examples/plasma.rb --seconds 2 --fps 30 --apng -o plasma.apng
 glaze export examples/plasma.rb plasma.html
 ~~~
 
+`glaze new NAME` creates a starting point in `shaders/NAME.rb`, and `glaze COMMAND --help` lists the options of a command.
+
 `glaze record` writes PNG frames by default. The `--gif` and `--apng` options stream an animation through the optional Flipbook gem; with either option, `-o` names the output file.
 
 Run a fixed number of headless CPU frames:

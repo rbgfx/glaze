@@ -3,6 +3,9 @@
 ## Unreleased
 
 - Set parameters from the command line with `--set NAME=VALUE` in `run`, `shot`, `record` and `export`, or with `params:` in `Glaze.run_file` and `Glaze.export_webgpu`.
+- Describe the commands with `glaze --help` and `glaze COMMAND --help`, and print the version with `glaze --version`.
+- Report mistakes on the command line and in shader files as one message instead of a stack trace, with the line of the shader file. `RUBYOPT=-d` keeps the trace.
+- Accept options before the shader file in every command, and reject malformed `--size` values.
 - Restore the tuned parameters of a screenshot with `glaze run --from-png`.
 - Render CPU frames directly as RGBA. A frame takes a half to a third of the time in `glaze run --renderer cpu`.
 - Parse the watched shader only when its contents change instead of on every frame.

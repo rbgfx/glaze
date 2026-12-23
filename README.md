@@ -82,8 +82,8 @@ Glaze.shader(:gradient) do
   end
 
   fragment do |point, resolution, uniforms|
-    value = point[0] / resolution[0] + uniforms.time * uniforms.speed
-    [value % 1.0, 0.2, 0.4, 1.0]
+    value = point.x / resolution.x + uniforms.time * uniforms.speed
+    vec3(fract(value), 0.2, 0.4)
   end
 end
 ~~~

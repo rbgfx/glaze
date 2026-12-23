@@ -110,6 +110,20 @@ RSpec.describe Glaze do
     end
   end
 
+  it "renders the documented shader examples" do
+    readme = File.read(File.expand_path("../README.md", __dir__))[/^~~~ruby\n(Glaze\.shader.*?)^~~~/m, 1]
+    page = CGI.unescapeHTML(File.read(File.expand_path("../docs/index.html", __dir__))[%r{<pre><code>(.*?)</code></pre>}m, 1])
+    Dir.mktmpdir do |directory|
+      [readme, page].each do |source|
+        path = File.join(directory, "example.rb")
+        File.write(path, source)
+        image = Glaze::Runners::CPU.new(Glaze.load_file(path)).render(width: 2, height: 1, time: 0.25)
+
+        expect([image[0, 0], image[1, 0]]).to eq([[63, 51, 102, 255], [191, 51, 102, 255]])
+      end
+    end
+  end
+
   it "uses every functions and helpers block" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "helpers.rb")

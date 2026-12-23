@@ -26,8 +26,8 @@ footer{display:flex;justify-content:space-between;gap:1rem;padding-block:1.6rem;
 Glaze.shader(:pulse) do
   params { float :speed, default: 1.0, range: 0.0..4.0 }
   fragment do |point, resolution, uniforms|
-    wave = point[0] / resolution[0] + uniforms.time * uniforms.speed
-    [wave % 1.0, 0.2, 0.4, 1.0]
+    wave = point.x / resolution.x + uniforms.time * uniforms.speed
+    vec3(fract(wave), 0.2, 0.4)
   end
 end</code></pre></section></main>
 <footer><span>Glaze · Ruby 3.1+ · MIT</span><div><a href="https://github.com/rbgfx/glaze">GitHub</a><a href="https://github.com/rbgfx/glaze/blob/main/LICENSE.txt">License</a></div></footer></div></body></html>

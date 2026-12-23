@@ -241,6 +241,7 @@ RSpec.describe Glaze do
     it "reports mistakes on one line that names the file and line" do
       File.write("unknown.rb", "Glaze.shader(:unknown) do\n  fragment do |p, _r, _u|\n    wiggle(p)\n  end\nend\n")
       File.write("ruby_error.rb", "Glaze.shader(:ruby_error) do\n  frogment { 1 }\nend\n")
+      File.write("undeclared.rb", "Glaze.shader(:undeclared) do\n  functions { define :wave }\n  fragment { |_p, _r, _u| vec3(1.0) }\nend\n")
       {
         ["shot"] => "shader file is required",
         ["export"] => "shader file is required",
@@ -249,6 +250,7 @@ RSpec.describe Glaze do
         ["record", "unknown.rb", "--size", "0x10"] => "--size expected WIDTHxHEIGHT",
         ["shot", "unknown.rb", "--bogus"] => "invalid option: --bogus",
         ["shot", "unknown.rb"] => /Unknown shader function wiggle at .*unknown\.rb:3:\d+$/,
+        ["shot", "undeclared.rb"] => /undeclared\.rb:2: missing keyword: :returns/,
         ["run", "ruby_error.rb"] => /\Aglaze: ruby_error\.rb:2: undefined method 'frogment'|\Aglaze: ruby_error\.rb:2: undefined method `frogment'/
       }.each do |arguments, message|
         _stdout, stderr, status = glaze(*arguments)
@@ -256,6 +258,56 @@ RSpec.describe Glaze do
         expect(status.exitstatus).to eq(1)
         expect(stderr).to match(message).and match(/\Aglaze: .*\n\z/)
       end
+    end
+  end
+
+  it "names a file with a syntax error once" do
+    Dir.mktmpdir do |directory|
+      path = File.join(File.realpath(directory), "unclosed.rb")
+      File.write(path, "Glaze.shader(:unclosed) do\n  fragment { vec3(1.0 }\nend\n")
+
+      Dir.chdir(directory) do
+        expect { Glaze.load_file("unclosed.rb") }.to raise_error(Glaze::Error) { |error|
+          expect(error.message).to match(/\Aunclosed\.rb:2: /)
+          expect(error.message).not_to include(directory)
+        }
+      end
+    end
+  end
+
+  it "accepts the :ruby mode of RLSL for fragments and helpers, and no other" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "modes.rb")
+      File.write(path, <<~SHADER)
+        Glaze.shader(:modes) do
+          functions { define :half, returns: :float, params: { x: :float } }
+          helpers(:ruby) do
+            def half(x)
+              x * 0.4
+            end
+          end
+          fragment(:ruby) { |_p, _r, _u| vec3(half(1.0), half(0.5), 0.0) }
+        end
+      SHADER
+      output = File.join(directory, "modes.png")
+      Glaze.capture(Glaze.load_file(path), output, size: [1, 1])
+      expect(Tessel.read(output)[0, 0]).to eq([102, 51, 0, 255])
+
+      File.write(path, "Glaze.shader(:modes) { fragment(:c) { 'return vec3_new(1, 0, 0);' } }\n")
+      expect { Glaze.load_file(path) }.to raise_error(Glaze::Error, /modes\.rb:1: fragment must be written in Ruby/)
+    end
+  end
+
+  it "keeps the shader while an editor has emptied the file" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "shader.rb")
+      File.write(path, "Glaze.shader(:a) {}")
+      watcher = Glaze::Watcher.new(path)
+      expect(watcher.changed?).to be(true)
+      File.write(path, "")
+      expect(watcher.changed?).to be(false)
+      File.write(path, "Glaze.shader(:b) {}")
+      expect(watcher.changed?).to be(true)
     end
   end
 

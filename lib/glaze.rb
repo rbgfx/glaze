@@ -95,7 +95,7 @@ module Glaze
         raise TypeError, "uniform range endpoints must be numeric" unless range.begin.is_a?(Numeric) && range.end.is_a?(Numeric)
         raise ArgumentError, "uniform range must increase" unless range.begin < range.end
         raise ArgumentError, "uniform range must be finite" unless range.begin.to_f.finite? && range.end.to_f.finite?
-        raise ArgumentError, "uniform default is outside its range" unless range.cover?(default)
+        raise ArgumentError, "uniform default is outside its range #{range}" unless range.cover?(default)
       end
       if step
         raise ArgumentError, "uniform step is only valid for numeric uniforms" unless %i[float int].include?(type)
@@ -128,12 +128,17 @@ module Glaze
 
     alias uniforms params
 
-    def fragment(&block)
+    def fragment(mode = :ruby, &block)
+      check_mode(:fragment, mode)
       @fragment_block = block
       @source = block&.source_location
     end
 
-    def helpers(&block) = @helper_blocks << block
+    def helpers(mode = :ruby, &block)
+      check_mode(:helpers, mode)
+      @helper_blocks << block
+    end
+
     def functions(&block) = @function_blocks << block
 
     def param(name)
@@ -146,7 +151,7 @@ module Glaze
     def param_values(values)
       values.to_h do |name, value|
         declared = param(name)
-        raise ArgumentError, "unknown uniform" unless declared
+        raise ArgumentError, "unknown uniform#{"; the shader has #{@params.map(&:name).join(", ")}" if @params.any?}" unless declared
         raise ArgumentError, "texture uniforms cannot be set" if declared.type == :sampler2D
 
         ParamsContext.new.public_send(declared.type, declared.name, default: value, range: declared.range)
@@ -180,7 +185,13 @@ module Glaze
         definition.params.each { |param| public_send(param.type, param.name) }
       end
       function_blocks = @function_blocks
-      builder.functions { function_blocks.each { |block| instance_eval(&block) } }
+      begin
+        builder.functions { function_blocks.each { |block| instance_eval(&block) } }
+      rescue ArgumentError => e
+        raise unless @file
+
+        raise Error, Glaze.located_message(e, @file)
+      end
       if @helper_blocks.length > 1
         builder.helpers_source(combined_helpers)
       elsif @helper_blocks.any?
@@ -192,6 +203,11 @@ module Glaze
     end
 
     private
+
+    # RLSL also accepts a mode, so shaders copied from its documentation pass one.
+    def check_mode(name, mode)
+      raise ArgumentError, "#{name} must be written in Ruby" unless mode == :ruby
+    end
 
     # RLSL keeps only the last helpers block, so several blocks are passed as one source.
     # The blank lines keep the line numbers in RLSL errors equal to those in the shader file.
@@ -617,7 +633,8 @@ module Glaze
 
     def changed?
       source = File.read(@path)
-      return false if source == @source
+      # Many editors empty a file before they write it.
+      return false if source.empty? || source == @source
 
       @source = source
       signature = normalized_signature(source)
@@ -728,10 +745,21 @@ module Glaze
       definition.instance_variable_set(:@directory, directory)
     end
   rescue ScriptError, StandardError => e
-    line = e.backtrace_locations&.find { |location| location.absolute_path == File.expand_path(path) }&.lineno
+    raise Error, located_message(e, path)
+  end
+
+  # The message of an error, after the path and the line of the shader file that raised it.
+  def located_message(error, path)
+    full_path = File.expand_path(path)
+    # A SyntaxError already names the file.
+    return error.message.gsub(full_path, path) if error.message.start_with?("#{full_path}:")
+
+    # Ruby reports the real path of a file that was loaded through a symlink.
+    paths = [full_path, *(File.realpath(path) if File.exist?(path))]
+    line = error.backtrace_locations&.find { |location| paths.include?(location.absolute_path) }&.lineno
     # Ruby 3.1 appends the source line and suggestions to the message of a NameError.
-    message = e.is_a?(NameError) ? e.message.lines.first.chomp : e.message
-    raise Error, "#{[path, line].compact.join(":")}: #{message}"
+    message = error.is_a?(NameError) ? error.message.lines.first.chomp : error.message
+    "#{[path, line].compact.join(":")}: #{message}"
   end
 
   def render(definition, width:, height:, time: 0.0, params: {})

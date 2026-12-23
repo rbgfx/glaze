@@ -131,7 +131,36 @@ Glaze.shader(:gradient) do
 end
 ~~~
 
-Fragments use rlsl syntax.
+Fragments use [RLSL syntax](https://github.com/rbgfx/rlsl#supported-syntax).
+
+Declare the types of a helper method in `functions`, and define it in `helpers`:
+
+~~~ruby
+Glaze.shader(:ripples) do
+  params do
+    float :density, default: 20.0, range: 1.0..60.0
+  end
+
+  functions do
+    define :ripple, returns: :float, params: { distance: :float, phase: :float }
+  end
+
+  helpers do
+    def ripple(distance, phase)
+      sin(distance - phase) * 0.5 + 0.5
+    end
+  end
+
+  fragment do |point, resolution, uniforms|
+    p = (point * 2.0 - resolution) / resolution.y
+    left = ripple(length(p + vec2(0.8, 0.0)) * uniforms.density, uniforms.time * 4.0)
+    right = ripple(length(p - vec2(0.8, 0.0)) * uniforms.density, uniforms.time * 4.0)
+    vec3(0.1, 0.4, 0.9) * (left + right) * 0.5
+  end
+end
+~~~
+
+A helper can also read parameters itself, as in `u.density`. The CPU and Metal renderers need a version of rlsl newer than 1.0.1 for that.
 
 A texture parameter names a PNG file relative to the shader file:
 

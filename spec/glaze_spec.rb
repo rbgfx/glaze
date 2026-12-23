@@ -269,6 +269,26 @@ RSpec.describe Glaze do
       expect(File.read("frame_00000.ppm").split.last(3)).to eq(%w[204 51 153])
     end
 
+    it "finds the textures of a screenshot again" do
+      require "rlsl"
+      skip "texture params need rlsl newer than 1.0.1" unless RLSL::UniformTypes.compiled_types.include?(:sampler2D)
+      FileUtils.mkdir_p("shaders")
+      Tessel::Image.new(1, 1, fill: [204, 51, 153, 255]).write("shaders/color.png")
+      File.write("shaders/textured.rb", <<~SHADER)
+        Glaze.shader(:textured) do
+          params { texture :color, file: "color.png" }
+          fragment { |point, resolution, u| texture(u.color, point / resolution).rgb }
+        end
+      SHADER
+      _stdout, stderr, status = glaze("shot", File.expand_path("shaders/textured.rb"), "--size", "1x1", "-o", "shot.png")
+      expect(status.success?).to be(true), stderr
+      expect(Tessel.read("shot.png").metadata["glaze:directory"]).to eq("shaders")
+
+      _stdout, stderr, status = glaze("run", "--from-png", "shot.png", "--renderer", "cpu", "--backend", "file", "--size", "1x1")
+      expect(status.success?).to be(true), stderr
+      expect(File.read("frame_00000.ppm").split.last(3)).to eq(%w[204 51 153])
+    end
+
     it "applies them to recorded frames and WebGPU exports" do
       _stdout, stderr, status = glaze("record", "settable.rb", "--set", "gain=0.4", "--seconds", "0.1", "--fps", "10", "--size", "1x1", "-o", "frames")
       expect(status.success?).to be(true), stderr

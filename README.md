@@ -96,6 +96,8 @@ Each screenshot stores the shader source and the parameter values. Continue from
 glaze run --from-png shots/plasma-20260926-120000.png
 ~~~
 
+The screenshot of a shader with textures stores where the image files are, relative to the current directory. Run the command in the directory where you saved the screenshot.
+
 Set parameters without editing the file with `--set`, which `run`, `shot`, `record` and `export` accept. Separate the components of a vector with commas:
 
 ~~~sh

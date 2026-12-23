@@ -21,6 +21,7 @@
 - Keep adjusted parameters inside exclusive ranges and inside fractional ranges of `int` parameters.
 - Render texture params with the CPU renderer, and so in `glaze shot` and `glaze record`, with rlsl versions newer than 1.0.1.
 - Find texture files relative to the current directory instead of its parent for shaders that `Glaze.load_file` did not load.
+- Find the textures of a screenshot with `glaze run --from-png`, which looked for them in the temporary directory.
 - Hide texture params, which cannot be tuned, from the parameter display and the panel.
 - Draw exported WebGPU pages whose shader uses no uniforms, such as `examples/gradient.rb` and new files from `glaze new`, and pages with textures. Both stayed black.
 - Show WebGPU errors in exported pages.

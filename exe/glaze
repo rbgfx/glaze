@@ -79,6 +79,7 @@ begin
       metadata = Tessel.read(from_png).metadata
       source = metadata.fetch("glaze:source")
       options[:params] = JSON.parse(metadata.fetch("glaze:uniforms", "{}")).compact.merge(params)
+      options[:directory] = metadata.fetch("glaze:directory", ".")
       Tempfile.create(["glaze-recovered-", ".rb"]) do |file|
         file.write(source)
         file.flush

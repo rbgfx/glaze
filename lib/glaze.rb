@@ -1,6 +1,7 @@
 # frozen_string_literal: true
 
 require "json"
+require "pathname"
 require "fileutils"
 require "cgi"
 require "ripper"
@@ -141,10 +142,15 @@ module Glaze
 
     # Reads the images of the texture params, whose paths are relative to the shader file.
     def texture_images
-      base = @file ? File.dirname(@file) : "."
       @params.select { |param| param.type == :sampler2D }.to_h do |param|
-        [param.name, Tessel.read(File.expand_path(param.file, base))]
+        [param.name, Tessel.read(File.expand_path(param.file, texture_directory))]
       end
+    end
+
+    # Relative to the current directory, so that a shared screenshot does not reveal where the user keeps files.
+    def texture_directory
+      directory = @directory || (@file ? File.dirname(@file) : ".")
+      Pathname(File.expand_path(directory)).relative_path_from(Dir.pwd).to_s
     end
 
     def rlsl_builder
@@ -186,8 +192,8 @@ module Glaze
       def ok? = !definition.nil? && error.nil?
     end
 
-    def load(path)
-      Result.new(definition: Glaze.load_file(path))
+    def load(path, directory: nil)
+      Result.new(definition: Glaze.load_file(path, directory: directory))
     rescue StandardError => e
       Result.new(error: e, location: e.backtrace&.first)
     end
@@ -296,7 +302,7 @@ module Glaze
     end
 
     class Window
-      def initialize(path, width:, height:, backend: :auto, renderer: :auto, fps: 60, frames: nil, output_dir: ".", panel: false, params: {})
+      def initialize(path, width:, height:, backend: :auto, renderer: :auto, fps: 60, frames: nil, output_dir: ".", panel: false, params: {}, directory: nil)
         requested_backend = backend.to_sym
         @renderer = renderer.to_sym
         if @renderer == :auto && %i[cpu metal].include?(requested_backend)
@@ -305,6 +311,7 @@ module Glaze
         end
         @path, @width, @height, @backend, @fps, @frames, @output_dir, @panel = path, width, height, requested_backend, fps, frames, output_dir, panel
         @params = params
+        @directory = directory
         raise ArgumentError, "unknown RBGL backend: #{@backend}" unless %i[auto file cocoa x11 wayland].include?(@backend)
         raise ArgumentError, "renderer must be :auto, :cpu, or :metal" unless %i[auto cpu metal].include?(@renderer)
         raise ArgumentError, "the parameter panel requires the CPU renderer" if @panel && @renderer == :metal
@@ -316,7 +323,7 @@ module Glaze
         require "rbgl"
         watcher = Watcher.new(@path)
         watcher.changed?
-        loaded = Loader.new.load(@path)
+        loaded = Loader.new.load(@path, directory: @directory)
         raise loaded.error unless loaded.ok?
         params = ParamState.new(loaded.definition, loaded.definition.param_values(@params))
         options = @backend == :file ? { format: :ppm, output_dir: @output_dir, max_frames: @frames || 1 } : {}
@@ -357,7 +364,7 @@ module Glaze
             end
           end
           if watcher.changed?
-            candidate = Loader.new.load(@path)
+            candidate = Loader.new.load(@path, directory: @directory)
             begin
               raise candidate.error unless candidate.ok?
               next_runner = renderer == Metal ? Metal.new(candidate.definition, window.native_handle) : CPU.new(candidate.definition)
@@ -630,12 +637,16 @@ module Glaze
     @definitions ||= []
   end
 
-  def load_file(path)
+  # Texture params are read from directory, which is the directory of the shader file by default.
+  def load_file(path, directory: nil)
     definitions.clear
     File.read(path)
     load(File.expand_path(path), true)
     raise Error, "expected one Glaze.shader in #{path}, found #{definitions.length}" unless definitions.length == 1
-    definitions.first.tap { |definition| definition.instance_variable_set(:@file, path) }
+    definitions.first.tap do |definition|
+      definition.instance_variable_set(:@file, path)
+      definition.instance_variable_set(:@directory, directory)
+    end
   rescue ScriptError, StandardError => e
     line = e.backtrace_locations&.find { |location| location.absolute_path == File.expand_path(path) }&.lineno
     # Ruby 3.1 appends the source line and suggestions to the message of a NameError.
@@ -678,7 +689,9 @@ module Glaze
 
   def save_capture(image, definition, path, params: {})
     source = definition.instance_variable_get(:@file) && File.read(definition.instance_variable_get(:@file))
-    image.instance_variable_get(:@metadata).merge!("glaze:source" => source.to_s, "glaze:uniforms" => JSON.generate(params), "Software" => "glaze")
+    metadata = { "glaze:source" => source.to_s, "glaze:uniforms" => JSON.generate(params), "Software" => "glaze" }
+    metadata["glaze:directory"] = definition.texture_directory if definition.params.any? { |param| param.type == :sampler2D }
+    image.instance_variable_get(:@metadata).merge!(metadata)
     image.write(path)
   end
 end

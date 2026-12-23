@@ -148,6 +148,8 @@ RSpec.describe Glaze do
     Glaze.export_webgpu(Glaze.load_file(path), output)
     html = File.read(output)
     expect(html).to include("createComputePipeline", "texture_storage_2d", "requestAnimationFrame")
+    # The gradient reads no uniforms, which an automatic bind group layout would leave out.
+    expect(html).to include("layout: computeLayout")
   end
 
   it "runs two frames through rbgl's file backend" do
@@ -602,6 +604,7 @@ RSpec.describe Glaze do
       Glaze.export_webgpu(definition, output)
       html = File.read(output)
       expect(html).to include("data:image/png;base64,", "copyExternalImageToTexture", "binding: 2 + index * 2")
+      expect(html).to include("GPUTextureUsage.RENDER_ATTACHMENT", 'premultiplyAlpha: "none"')
     end
   end
 end

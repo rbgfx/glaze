@@ -19,6 +19,8 @@
 - Load a shader whose file name matches a Ruby library, such as `logger.rb`.
 - Keep tuned parameters and the selected parameter across reloads. An edited default replaces the tuned value.
 - Keep adjusted parameters inside exclusive ranges and inside fractional ranges of `int` parameters.
+- Draw exported WebGPU pages whose shader uses no uniforms, such as `examples/gradient.rb` and new files from `glaze new`, and pages with textures. Both stayed black.
+- Show WebGPU errors in exported pages.
 - Correct the shader examples in the README and on the project page, which did not compile.
 
 ## [0.1.2] - 2026-09-26

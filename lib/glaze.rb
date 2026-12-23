@@ -129,11 +129,27 @@ module Glaze
         vec4 :mouse
         definition.params.each { |param| public_send(param.type, param.name) }
       end
-      @function_blocks.each { |block| builder.functions(&block) }
-      @helper_blocks.each { |block| builder.helpers(&block) }
+      function_blocks = @function_blocks
+      builder.functions { function_blocks.each { |block| instance_eval(&block) } }
+      if @helper_blocks.length > 1
+        builder.helpers_source(combined_helpers)
+      elsif @helper_blocks.any?
+        builder.helpers(&@helper_blocks.first)
+      end
       raise Error, "shader #{@name} has no fragment" unless @fragment_block
       builder.fragment(&@fragment_block)
       builder
+    end
+
+    private
+
+    # RLSL keeps only the last helpers block, so several blocks are passed as one source.
+    # The blank lines keep the line numbers in RLSL errors equal to those in the shader file.
+    def combined_helpers
+      extractor = RLSL::Prism::SourceExtractor.new
+      @helper_blocks.map { |block| extractor.extract_unit(block) }.reduce(+"") do |source, unit|
+        source << "\n" * [unit.line_offset - source.count("\n"), 1].max << unit.body
+      end
     end
   end
 

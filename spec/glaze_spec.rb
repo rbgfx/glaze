@@ -93,6 +93,34 @@ RSpec.describe Glaze do
     end
   end
 
+  it "uses every functions and helpers block" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "helpers.rb")
+      File.write(path, <<~SHADER)
+        Glaze.shader(:several_helpers) do
+          functions { define :half, returns: :float, params: { x: :float } }
+          functions { define :fifth, returns: :float, params: { x: :float } }
+          helpers do
+            def half(x)
+              x * 0.5
+            end
+          end
+          helpers do
+            def fifth(x)
+              half(x) * 0.4
+            end
+          end
+          fragment do |_frag_coord, _resolution, _u|
+            vec3(half(1.2), fifth(1.0), 0.0)
+          end
+        end
+      SHADER
+      image = Glaze::Runners::CPU.new(Glaze.load_file(path)).render(width: 1, height: 1)
+
+      expect(image[0, 0]).to eq([153, 51, 0, 255])
+    end
+  end
+
   it "exports runnable WebGPU setup with the WGSL fragment" do
     path = File.expand_path("../examples/gradient.rb", __dir__)
     output = File.join(Dir.tmpdir, "glaze-gradient.html")

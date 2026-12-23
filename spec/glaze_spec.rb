@@ -161,6 +161,26 @@ RSpec.describe Glaze do
     end
   end
 
+  it "records PNG frames in order and reports a frame that cannot be written" do
+    source = "Glaze.shader(:clock) { fragment { |_p, _r, u| vec3((u.frame * 4.0 + 0.5) / 255.0) } }\n"
+    Dir.mktmpdir do |directory|
+      Dir.chdir(directory) do
+        File.write("clock.rb", source)
+        arguments = ["record", "clock.rb", "--size", "1x1", "--fps", "40", "-o", "frames"]
+        _stdout, stderr, status = glaze(*arguments)
+        expect(status).to be_success, stderr
+        reds = Dir["frames/*.png"].sort.map { |path| Tessel.read(path)[0, 0].first }
+        expect(reds).to eq(Array.new(40) { |frame| frame * 4 })
+
+        FileUtils.rm("frames/frame_00007.png")
+        FileUtils.mkdir("frames/frame_00007.png")
+        _stdout, stderr, status = glaze(*arguments)
+        expect(status.exitstatus).to eq(1)
+        expect(stderr).to match(/\Aglaze: .*frame_00007.png\n\z/)
+      end
+    end
+  end
+
   it "records shader frames as GIF or APNG when requested" do
     root = File.expand_path("..", __dir__)
     shader = File.join(root, "examples", "gradient.rb")

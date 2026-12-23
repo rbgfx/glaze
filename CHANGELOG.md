@@ -24,6 +24,7 @@
 - Use the CPU renderer in windows, or report the version that is needed, when the installed metaco has no textures.
 - Find texture files relative to the current directory instead of its parent for shaders that `Glaze.load_file` did not load.
 - Find the textures of a screenshot with `glaze run --from-png`, which looked for them in the temporary directory.
+- Write the PNG frames of `glaze record` on every core, which takes about a quarter of the time on 12 cores.
 - Hide texture params, which cannot be tuned, from the parameter display and the panel.
 - Draw exported WebGPU pages whose shader uses no uniforms, such as `examples/gradient.rb` and new files from `glaze new`, and pages with textures. Both stayed black.
 - Show WebGPU errors in exported pages.

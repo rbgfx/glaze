@@ -1,6 +1,7 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
+require "etc"
 require "optparse"
 require "tempfile"
 require "glaze"
@@ -149,10 +150,17 @@ begin
       puts output
     else
       FileUtils.mkdir_p(destination)
+      # Compressing a PNG takes most of the time of a frame, and zlib lets other threads run.
+      Thread.report_on_exception = false
+      writers = []
       frame_count.times do |frame|
         image = runner.render(width: size[0], height: size[1], time: frame.to_f / fps, frame: frame, params: params)
-        Glaze.save_capture(image, definition, File.join(destination, format("frame_%05d.png", frame)), params: params)
+        writers.shift.join if writers.length == Etc.nprocessors
+        writers << Thread.new do
+          Glaze.save_capture(image, definition, File.join(destination, format("frame_%05d.png", frame)), params: params)
+        end
       end
+      writers.each(&:join)
       puts destination
     end
   when "export"

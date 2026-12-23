@@ -630,7 +630,9 @@ module Glaze
     definitions.first.tap { |definition| definition.instance_variable_set(:@file, path) }
   rescue ScriptError, StandardError => e
     line = e.backtrace_locations&.find { |location| location.absolute_path == File.expand_path(path) }&.lineno
-    raise Error, "#{[path, line].compact.join(":")}: #{e.message}"
+    # Ruby 3.1 appends the source line and suggestions to the message of a NameError.
+    message = e.is_a?(NameError) ? e.message.lines.first.chomp : e.message
+    raise Error, "#{[path, line].compact.join(":")}: #{message}"
   end
 
   def render(definition, width:, height:, time: 0.0, params: {})

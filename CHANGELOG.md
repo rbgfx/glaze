@@ -4,7 +4,7 @@
 
 - Set parameters from the command line with `--set NAME=VALUE` in `run`, `shot`, `record` and `export`, or with `params:` in `Glaze.run_file` and `Glaze.export_webgpu`.
 - Restore the tuned parameters of a screenshot with `glaze run --from-png`.
-- Convert CPU-rendered frames to RGBA in less than half the time.
+- Render CPU frames directly as RGBA. A frame takes a half to a third of the time in `glaze run --renderer cpu`.
 - Parse the watched shader only when its contents change instead of on every frame.
 - Reload when an edit only joins or splits lines and that changes the expression.
 - Use every `functions` and `helpers` block of a shader instead of only the last one.

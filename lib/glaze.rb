@@ -217,17 +217,33 @@ module Glaze
       def initialize(definition)
         raise Error, "texture params require the Metal runner" if definition.params.any? { |param| param.type == :sampler2D }
         @definition = definition
-        @shader = definition.rlsl_builder.compile_and_load
+        @shader = rgba_builder(definition).compile_and_load
       end
 
       def render(width:, height:, time: 0.0, frame: 0, mouse: [0.0, 0.0, 0.0, 0.0], params: {})
         buffer = "\0".b * (width * height * 4)
         uniforms = @definition.params.to_h { |param| [param.name, params.fetch(param.name, param.default)] }
         @shader.render(buffer, width, height, uniforms.merge(time: time, frame: frame, mouse: mouse))
-        # rlsl's C renderer writes top-down BGRA; Tessel uses top-down RGBA.
-        # Reversing each pixel gives ARGB. Alpha is always 255, so shifting by one byte gives RGBA.
-        argb = buffer.unpack("V*").pack("N*") << 255
-        Tessel::Image.from_rgba(width, height, argb.byteslice(1, buffer.bytesize))
+        Tessel::Image.from_rgba(width, height, buffer)
+      end
+
+      private
+
+      # rlsl's C renderer writes BGRA, while Tessel and RBGL use RGBA.
+      # Swapping red and blue in the shader is much cheaper than converting each frame.
+      def rgba_builder(definition)
+        source = definition.rlsl_builder
+        fragment = source.transpile_fragment(:c)
+        helpers = source.transpile_helpers(:c)
+        builder = RLSL::ShaderBuilder.new(definition.name)
+        builder.uniforms { source.uniform_types.each { |name, type| public_send(type, name) } }
+        builder.helpers(:c) do
+          "#{helpers}\nstatic inline vec3 glaze_fragment(vec2 frag_coord, vec2 resolution, Uniforms u) {\n#{fragment}\n}\n"
+        end
+        builder.fragment(:c) do
+          "vec3 color = glaze_fragment(frag_coord, resolution, u);\nreturn vec3_new(color.z, color.y, color.x);"
+        end
+        builder
       end
     end
 

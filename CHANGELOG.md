@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Convert CPU-rendered frames to RGBA in less than half the time.
+
 ## [0.1.2] - 2026-09-26
 
 - Prevent `glaze new` from overwriting an existing shader.

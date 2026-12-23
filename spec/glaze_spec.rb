@@ -74,6 +74,25 @@ RSpec.describe Glaze do
     expect(image[0, 0][3]).to eq(255)
   end
 
+  it "renders each color channel of the compiled C path in RGBA order with opaque alpha" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "channels.rb")
+      File.write(path, <<~SHADER)
+        Glaze.shader(:channels) do
+          fragment do |frag_coord, _resolution, _u|
+            vec3(frag_coord.x * 0.2, 0.4, frag_coord.y)
+          end
+        end
+      SHADER
+      image = Glaze::Runners::CPU.new(Glaze.load_file(path)).render(width: 3, height: 2)
+
+      expect(image.bytes.unpack("C*").each_slice(4).to_a).to eq([
+        [0, 102, 255, 255], [51, 102, 255, 255], [102, 102, 255, 255],
+        [0, 102, 0, 255], [51, 102, 0, 255], [102, 102, 0, 255]
+      ])
+    end
+  end
+
   it "exports runnable WebGPU setup with the WGSL fragment" do
     path = File.expand_path("../examples/gradient.rb", __dir__)
     output = File.join(Dir.tmpdir, "glaze-gradient.html")

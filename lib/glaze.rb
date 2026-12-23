@@ -191,8 +191,9 @@ module Glaze
         uniforms = @definition.params.to_h { |param| [param.name, params.fetch(param.name, param.default)] }
         @shader.render(buffer, width, height, uniforms.merge(time: time, frame: frame, mouse: mouse))
         # rlsl's C renderer writes top-down BGRA; Tessel uses top-down RGBA.
-        rgba = buffer.unpack("L<*").map { |pixel| (pixel & 0xff00_ff00) | ((pixel & 0xff) << 16) | ((pixel >> 16) & 0xff) }.pack("L<*")
-        Tessel::Image.from_rgba(width, height, rgba)
+        # Reversing each pixel gives ARGB. Alpha is always 255, so shifting by one byte gives RGBA.
+        argb = buffer.unpack("V*").pack("N*") << 255
+        Tessel::Image.from_rgba(width, height, argb.byteslice(1, buffer.bytesize))
       end
     end
 

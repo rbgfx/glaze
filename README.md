@@ -9,7 +9,7 @@
   <a href="LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-750014.svg" alt="License"></a>
 </p>
 
-[Features](#features) · [Installation](#installation) · [Quick Start](#quick-start) · [Shader Files](#shader-files)
+[Features](#features) · [Installation](#installation) · [Quick Start](#quick-start) · [Tuning Parameters](#tuning-parameters) · [Shader Files](#shader-files)
 
 ***
 
@@ -69,6 +69,42 @@ Run a fixed number of headless CPU frames:
 
 ~~~sh
 glaze run examples/plasma.rb --renderer cpu --backend file --frames 2 --output-dir frames
+~~~
+
+## Tuning Parameters
+
+While `glaze run` shows a window, press these keys:
+
+| Key | Action |
+|---|---|
+| Tab, Down, Up | Select a parameter |
+| Left, Right | Change the selected `float` or `int` parameter by its step |
+| Space | Pause or resume time |
+| R | Restart time |
+| H | Show or hide the parameter display |
+| S | Save the frame to `shots/` |
+
+Reloading the file keeps the tuned values. If you edit a default in the file, the new default replaces the tuned value.
+
+Each screenshot stores the shader source and the parameter values. Continue from one with `--from-png`:
+
+~~~sh
+glaze run --from-png shots/plasma-20260926-120000.png
+~~~
+
+Set parameters without editing the file with `--set`, which `run`, `shot`, `record` and `export` accept. Separate the components of a vector with commas:
+
+~~~sh
+glaze shot examples/plasma.rb --time 1.5 --set speed=2.5 -o fast.png
+glaze export examples/plasma.rb plasma.html --set speed=2.5
+~~~
+
+From Ruby, pass `params:`:
+
+~~~ruby
+definition = Glaze.load_file("examples/plasma.rb")
+Glaze.capture(definition, "fast.png", time: 1.5, params: { speed: 2.5 })
+Glaze.export_webgpu(definition, "plasma.html", params: { speed: 2.5 })
 ~~~
 
 ## Shader files

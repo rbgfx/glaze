@@ -188,6 +188,63 @@ RSpec.describe Glaze do
     end
   end
 
+  describe "parameter values from the command line" do
+    let(:shader) do
+      <<~SHADER
+        Glaze.shader(:settable) do
+          params do
+            float :gain, default: 0.0, range: 0.0..1.0
+            vec2 :offset
+          end
+          fragment { |_p, _r, u| vec3(u.gain, u.offset.x, u.offset.y) }
+        end
+      SHADER
+    end
+
+    around do |example|
+      Dir.mktmpdir { |directory| Dir.chdir(directory) { example.run } }
+    end
+
+    before { File.write("settable.rb", shader) }
+
+    def glaze(*arguments)
+      root = File.expand_path("..", __dir__)
+      Open3.capture3(ENV.to_h, RbConfig.ruby, "-I#{root}/lib", File.join(root, "exe/glaze"), *arguments)
+    end
+
+    it "applies them to screenshots and restores them from the PNG" do
+      _stdout, stderr, status = glaze("shot", "settable.rb", "--set", "gain=0.4", "--set", "offset=0.2,0.6", "--size", "1x1", "-o", "shot.png")
+      expect(status.success?).to be(true), stderr
+      expect(Tessel.read("shot.png")[0, 0]).to eq([102, 51, 153, 255])
+
+      # A one-pixel frame is covered by the parameter display, so sample a row below it.
+      _stdout, stderr, status = glaze("run", "--from-png", "shot.png", "--set", "gain=0.8", "--backend", "file", "--size", "1x30")
+      expect(status.success?).to be(true), stderr
+      expect(File.read("frame_00000.ppm").split.last(3)).to eq(%w[204 51 153])
+    end
+
+    it "applies them to recorded frames and WebGPU exports" do
+      _stdout, stderr, status = glaze("record", "settable.rb", "--set", "gain=0.4", "--seconds", "0.1", "--fps", "10", "--size", "1x1", "-o", "frames")
+      expect(status.success?).to be(true), stderr
+      expect(Tessel.read("frames/frame_00000.png")[0, 0]).to eq([102, 0, 0, 255])
+
+      _stdout, stderr, status = glaze("export", "settable.rb", "settable.html", "--set", "gain=0.4")
+      expect(status.success?).to be(true), stderr
+      exported = JSON.parse(File.read("settable.html")[/const params = (\[.*\]);$/, 1])
+      expect(exported.to_h { |param| param.values_at("name", "default") }).to eq("gain" => 0.4, "offset" => [0.0, 0.0])
+    end
+
+    it "rejects values that do not fit the declaration" do
+      %w[gain=2 gain=fast gain missing=1 offset=1].each do |assignment|
+        _stdout, stderr, status = glaze("shot", "settable.rb", "--set", assignment, "--size", "1x1")
+
+        expect(status.success?).to be(false), assignment
+        expect(stderr).to match(/ArgumentError|TypeError|InvalidArgument/)
+        expect(File.exist?("shot.png")).to be(false)
+      end
+    end
+  end
+
   it "prepares Metal shaders before use and passes frame uniforms" do
     definition = Glaze::Definition.new(:metal_test)
     definition.params { float :gain, default: 0.5 }

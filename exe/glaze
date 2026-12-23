@@ -5,6 +5,16 @@ require "optparse"
 require "tempfile"
 require "glaze"
 
+params = {}
+set_param = lambda do |assignment|
+  name, value = assignment.split("=", 2)
+  raise OptionParser::InvalidArgument, "expected NAME=VALUE" unless value
+  components = JSON.parse("[#{value}]")
+  params[name] = components.length == 1 ? components.first : components
+rescue JSON::ParserError
+  raise OptionParser::InvalidArgument, "expected a number, true, false, or comma-separated numbers"
+end
+
 command = ARGV.shift
 case command
 when "new"
@@ -35,12 +45,15 @@ when "run"
     opts.on("--output-dir PATH") { |value| output_dir = value }
     opts.on("--from-png PATH") { |value| from_png = value }
     opts.on("--panel") { panel = true }
+    opts.on("--set NAME=VALUE", &set_param)
   end.parse!(ARGV)
   path ||= ARGV.shift
   raise ArgumentError, "size must be WIDTHxHEIGHT" unless size.length == 2 && size.all?(&:positive?)
-  options = { width: size[0], height: size[1], backend: backend, renderer: renderer, fps: fps, frames: frames, output_dir: output_dir, panel: panel }
+  options = { width: size[0], height: size[1], backend: backend, renderer: renderer, fps: fps, frames: frames, output_dir: output_dir, panel: panel, params: params }
   if from_png
-    source = Tessel.read(from_png).metadata.fetch("glaze:source")
+    metadata = Tessel.read(from_png).metadata
+    source = metadata.fetch("glaze:source")
+    options[:params] = JSON.parse(metadata.fetch("glaze:uniforms", "{}")).compact.merge(params)
     Tempfile.create(["glaze-recovered-", ".rb"]) do |file|
       file.write(source)
       file.flush
@@ -59,8 +72,10 @@ when "shot"
     opts.on("-o PATH") { |value| output = value }
     opts.on("--time SECONDS", Float) { |value| time = value }
     opts.on("--size SIZE") { |value| size = value.split("x").map(&:to_i) }
+    opts.on("--set NAME=VALUE", &set_param)
   end.parse!(ARGV)
-  Glaze.capture(Glaze.load_file(path), output, time: time, size: size)
+  definition = Glaze.load_file(path)
+  Glaze.capture(definition, output, time: time, size: size, params: definition.param_values(params))
   puts output
 when "record"
   path = ARGV.shift
@@ -74,6 +89,7 @@ when "record"
     opts.on("--fps N", Integer) { |value| fps = value }
     opts.on("--seconds N", Float) { |value| seconds = value }
     opts.on("--size SIZE") { |value| size = value.split("x").map(&:to_i) }
+    opts.on("--set NAME=VALUE", &set_param)
     opts.on("--gif") do
       raise OptionParser::InvalidArgument, "choose either --gif or --apng" if record_format
       record_format = :gif
@@ -86,6 +102,7 @@ when "record"
   raise ArgumentError, "fps, seconds and dimensions must be positive" unless fps.positive? && seconds.positive? && size.length == 2 && size.all?(&:positive?)
   raise ArgumentError, "shader file is required" unless path
   definition = Glaze.load_file(path)
+  params = definition.param_values(params)
   runner = Glaze::Runners::CPU.new(definition)
   frame_count = (seconds * fps).ceil
   if record_format
@@ -102,7 +119,7 @@ when "record"
     options[:palette] = :per_frame if record_format == :gif
     writer_class.open(output, **options) do |writer|
       frame_count.times do |frame|
-        image = runner.render(width: size[0], height: size[1], time: frame.to_f / fps, frame: frame)
+        image = runner.render(width: size[0], height: size[1], time: frame.to_f / fps, frame: frame, params: params)
         writer.add(image, delay: Rational(1, fps))
       end
     end
@@ -110,17 +127,18 @@ when "record"
   else
     FileUtils.mkdir_p(destination)
     frame_count.times do |frame|
-      image = runner.render(width: size[0], height: size[1], time: frame.to_f / fps, frame: frame)
-      Glaze.save_capture(image, definition, File.join(destination, format("frame_%05d.png", frame)))
+      image = runner.render(width: size[0], height: size[1], time: frame.to_f / fps, frame: frame, params: params)
+      Glaze.save_capture(image, definition, File.join(destination, format("frame_%05d.png", frame)), params: params)
     end
     puts destination
   end
 when "export"
+  OptionParser.new { |opts| opts.on("--set NAME=VALUE", &set_param) }.parse!(ARGV)
   path = ARGV.shift
   output = ARGV.shift || "#{File.basename(path, ".rb")}.html"
-  Glaze.export_webgpu(Glaze.load_file(path), output)
+  Glaze.export_webgpu(Glaze.load_file(path), output, params: params)
   puts output
 else
-  warn "usage: glaze new NAME | run FILE [--backend NAME] [--renderer NAME] [--panel] [--size WxH] | shot FILE [-o PATH] | record FILE [-o DIR] [--gif|--apng] | export FILE [PATH]"
+  warn "usage: glaze new NAME | run FILE [--backend NAME] [--renderer NAME] [--panel] [--size WxH] | shot FILE [-o PATH] | record FILE [-o DIR] [--gif|--apng] | export FILE [PATH] (run, shot, record and export accept --set NAME=VALUE)"
   exit 1
 end

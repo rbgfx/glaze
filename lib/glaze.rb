@@ -125,6 +125,20 @@ module Glaze
       @params.find { |param| param.name == name.to_sym }
     end
 
+    # Checks values against the declared types and ranges, and returns them keyed by symbol.
+    def param_values(values)
+      values.to_h do |name, value|
+        declared = param(name)
+        raise ArgumentError, "unknown uniform" unless declared
+        raise ArgumentError, "texture uniforms cannot be set" if declared.type == :sampler2D
+
+        ParamsContext.new.public_send(declared.type, declared.name, default: value, range: declared.range)
+        [declared.name, value]
+      rescue TypeError, ArgumentError => e
+        raise e.class, "#{name}: #{e.message.sub("default", "value")}"
+      end
+    end
+
     def rlsl_builder
       require "rlsl"
       definition = self
@@ -255,7 +269,7 @@ module Glaze
     end
 
     class Window
-      def initialize(path, width:, height:, backend: :auto, renderer: :auto, fps: 60, frames: nil, output_dir: ".", panel: false)
+      def initialize(path, width:, height:, backend: :auto, renderer: :auto, fps: 60, frames: nil, output_dir: ".", panel: false, params: {})
         requested_backend = backend.to_sym
         @renderer = renderer.to_sym
         if @renderer == :auto && %i[cpu metal].include?(requested_backend)
@@ -263,6 +277,7 @@ module Glaze
           requested_backend = requested_backend == :metal ? :cocoa : :auto
         end
         @path, @width, @height, @backend, @fps, @frames, @output_dir, @panel = path, width, height, requested_backend, fps, frames, output_dir, panel
+        @params = params
         raise ArgumentError, "unknown RBGL backend: #{@backend}" unless %i[auto file cocoa x11 wayland].include?(@backend)
         raise ArgumentError, "renderer must be :auto, :cpu, or :metal" unless %i[auto cpu metal].include?(@renderer)
         raise ArgumentError, "fps must be positive" unless @fps.positive?
@@ -274,7 +289,7 @@ module Glaze
         watcher.changed?
         loaded = Loader.new.load(@path)
         raise loaded.error unless loaded.ok?
-        params = ParamState.new(loaded.definition)
+        params = ParamState.new(loaded.definition, loaded.definition.param_values(@params))
         options = @backend == :file ? { format: :ppm, output_dir: @output_dir, max_frames: @frames || 1 } : {}
         window = RBGL::GUI::Window.new(width: @width, height: @height, title: "glaze: #{loaded.definition.name}", backend: @backend, **options)
         metal = @renderer == :metal || (@renderer == :auto && window.metal_available?)
@@ -523,7 +538,8 @@ module Glaze
     module WebGPU
       module_function
 
-      def write(definition, path)
+      def write(definition, path, params: {})
+        values = definition.param_values(params)
         value_params = definition.params.reject { |param| param.type == :sampler2D }
         texture_params = definition.params.select { |param| param.type == :sampler2D }
         base = File.dirname(File.expand_path(definition.instance_variable_get(:@file) || "."))
@@ -539,8 +555,8 @@ module Glaze
           *value_params
         ])
         source = definition.rlsl_builder.build_wgsl_shader
-        params = value_params.map do |param|
-          { name: param.name, type: param.type, default: param.default,
+        exported_params = value_params.map do |param|
+          { name: param.name, type: param.type, default: values.fetch(param.name, param.default),
             range: param.range && [param.range.begin, param.range.end], exclude_end: param.range&.exclude_end?, step: param.step }
         end
         script_json = ->(value) { JSON.generate(value).gsub("</", "<\\/") }
@@ -553,7 +569,7 @@ module Glaze
           <script>#{runner}
           const shaderSource = #{script_json.call(source)};
           const layout = #{script_json.call(layout)};
-          const params = #{script_json.call(params)};
+          const params = #{script_json.call(exported_params)};
           const images = #{script_json.call(images)};
           GlazeWGSL.run(document.querySelector("canvas"), shaderSource, layout, { params, images });
           </script>
@@ -603,8 +619,8 @@ module Glaze
     image
   end
 
-  def export_webgpu(definition, path)
-    Export::WebGPU.write(definition, path)
+  def export_webgpu(definition, path, params: {})
+    Export::WebGPU.write(definition, path, params: params)
   end
 
   def run_file(path, **options)

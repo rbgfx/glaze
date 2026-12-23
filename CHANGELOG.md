@@ -31,6 +31,7 @@
 - Accept `helpers(:ruby)` and `fragment(:ruby)`, as RLSL's documentation writes them.
 - Name the file and line of mistakes in `functions`, and of all mistakes in a shader file below a symlink. Syntax errors name the file once.
 - List the parameters of the shader after an unknown name, and the range after a value outside it.
+- Show the current frame of `glaze record` in a terminal.
 - Keep the shader without an error when an editor empties the file before writing it.
 - Correct the shader examples in the README and on the project page, which did not compile.
 

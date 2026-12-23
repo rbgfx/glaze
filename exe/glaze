@@ -38,6 +38,10 @@ shader_path = lambda do
   ARGV.shift || raise(ArgumentError, "shader file is required")
 end
 
+show_progress = lambda do |frame, frame_count|
+  $stderr.print(frame < frame_count ? "\rframe #{frame + 1} of #{frame_count}" : "\r\e[K") if $stderr.tty?
+end
+
 command = ARGV.shift
 begin
   case command
@@ -143,10 +147,12 @@ begin
       options[:palette] = :per_frame if record_format == :gif
       writer_class.open(output, **options) do |writer|
         frame_count.times do |frame|
+          show_progress.call(frame, frame_count)
           image = runner.render(width: size[0], height: size[1], time: frame.to_f / fps, frame: frame, params: params)
           writer.add(image, delay: Rational(1, fps))
         end
       end
+      show_progress.call(frame_count, frame_count)
       puts output
     else
       FileUtils.mkdir_p(destination)
@@ -154,6 +160,7 @@ begin
       Thread.report_on_exception = false
       writers = []
       frame_count.times do |frame|
+        show_progress.call(frame, frame_count)
         image = runner.render(width: size[0], height: size[1], time: frame.to_f / fps, frame: frame, params: params)
         writers.shift.join if writers.length == Etc.nprocessors
         writers << Thread.new do
@@ -161,6 +168,7 @@ begin
         end
       end
       writers.each(&:join)
+      show_progress.call(frame_count, frame_count)
       puts destination
     end
   when "export"

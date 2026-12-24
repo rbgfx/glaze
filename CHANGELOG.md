@@ -35,6 +35,7 @@
 - List the parameters of the shader after an unknown name, and the range after a value outside it.
 - Show the current frame of `glaze record` in a terminal.
 - Keep the shader without an error when an editor empties the file before writing it.
+- Show the whole message of a failed reload in the window, which cut off the line of the mistake, and name the file as it was given.
 - Correct the shader examples in the README and on the project page, which did not compile.
 
 ## [0.1.2] - 2026-09-26

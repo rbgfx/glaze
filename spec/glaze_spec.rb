@@ -588,6 +588,30 @@ RSpec.describe Glaze do
     end
   end
 
+  it "shows the whole message of a failed reload with the path as it was given" do
+    require "glyphic"
+    source = "Glaze.shader(:solid) do\n  fragment { |_p, _r, _u| vec3(0.2, 0.4, 0.6) }\nend\n"
+    Dir.mktmpdir do |directory|
+      Dir.chdir(directory) do
+        File.write("solid.rb", source)
+        texts = []
+        allow(Glyphic.default).to receive(:draw) { |_image, _x, _y, text, **| texts << text }
+        break_shader = -> { File.write("solid.rb", source.sub("0.4", "an_unknown_and_quite_long_name")) }
+        frames = nil
+
+        expect { frames = run_session("solid.rb", [], break_shader, width: 120, height: 200) }
+          .to output(/^reload failed: Unknown shader function an_unknown_and_quite_long_name.* at solid\.rb:2:\d+$/).to_stderr
+        lines = texts.last.lines(chomp: true)
+        expect(lines.map(&:length).max).to be <= 20
+        expect(lines.map(&:strip).join(" ")).to include("reload failed: Unknown shader").and match(/solid\.rb:2:\d+\z/)
+        # The box behind the text covers all of its lines, and the shader is visible below.
+        rows = frames.last.unpack("C*").each_slice(4).each_slice(120).map(&:first)
+        covered = rows.index([51, 102, 153, 255])
+        expect(covered).to be > (lines.length - 1) * Glyphic.default.line_height
+      end
+    end
+  end
+
   it "keeps tuned parameters across reloads until their default is edited" do
     source = <<~SHADER
       Glaze.shader(:tuned) do

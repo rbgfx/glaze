@@ -89,6 +89,8 @@ While `glaze run` shows a window, press these keys:
 
 The CPU renderer shows the selected parameter in the window, and the Metal renderer prints it to the terminal. `glaze run --panel` adds sliders and uses the CPU renderer.
 
+If an edited file has a mistake, the last working shader keeps running. The message with the line of the mistake appears in the terminal, and in the window with the CPU renderer.
+
 Reloading the file keeps the tuned values. If you edit a default in the file, the new default replaces the tuned value.
 
 Each screenshot stores the shader source and the parameter values. Continue from one with `--from-png`:

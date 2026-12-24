@@ -472,8 +472,8 @@ module Glaze
               reload_error = nil
               warn "reloaded #{@path}"
             rescue ScriptError, StandardError => e
-              reload_error = e.message
-              warn "reload failed: #{e.message}"
+              reload_error = e.message.gsub(File.expand_path(@path)) { @path }
+              warn "reload failed: #{reload_error}"
             end
           end
           clock.tick
@@ -518,13 +518,21 @@ module Glaze
 
       def draw_hud(image, definition, params, reload_error)
         require "glyphic"
-        text = reload_error ? "reload failed: #{reload_error}" : param_status(definition, params)
+        columns = [image.width / 6, 1].max
+        text = reload_error ? wrap("reload failed: #{reload_error}", columns) : param_status(definition, params)&.slice(0, columns)
         return unless text
 
-        image.fill_rect(0, 0, image.width, [20, image.height].min, [0, 0, 0, 190], blend: :alpha)
-        Glyphic.default.draw(image, 4, 3, text.slice(0, [image.width / 6, 1].max), color: [255, 255, 255, 255])
+        font = Glyphic.default
+        height = 20 + text.count("\n") * font.line_height
+        image.fill_rect(0, 0, image.width, [height, image.height].min, [0, 0, 0, 190], blend: :alpha)
+        font.draw(image, 4, 3, text, color: [255, 255, 255, 255])
       rescue LoadError
         nil
+      end
+
+      # Breaks lines at a space if there is one.
+      def wrap(text, columns)
+        text.scrub.lines(chomp: true).flat_map { |line| line.scan(/.{1,#{columns}}(?:\s|\z)|.{1,#{columns}}/) }.join("\n")
       end
     end
   end

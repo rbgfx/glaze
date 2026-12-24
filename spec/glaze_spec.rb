@@ -114,6 +114,18 @@ RSpec.describe Glaze do
     end
   end
 
+  it "renders the documented port of a Shadertoy ray marcher" do
+    source = File.read(File.expand_path("../README.md", __dir__))[/^~~~ruby\n(Glaze\.shader\(:spheres\).*?)^~~~/m, 1]
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "spheres.rb")
+      File.write(path, source)
+      image = Glaze::Runners::CPU.new(Glaze.load_file(path)).render(width: 160, height: 90, time: 1.0)
+
+      expect(image[80, 10].sum).to be < 300
+      expect(image[80, 80].sum).to be > 500
+    end
+  end
+
   it "uses every functions and helpers block" do
     Dir.mktmpdir do |directory|
       path = File.join(directory, "helpers.rb")

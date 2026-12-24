@@ -9,7 +9,7 @@
   <a href="LICENSE.txt"><img src="https://img.shields.io/badge/license-MIT-750014.svg" alt="License"></a>
 </p>
 
-[Features](#features) · [Installation](#installation) · [Quick Start](#quick-start) · [Tuning Parameters](#tuning-parameters) · [Shader Files](#shader-files)
+[Features](#features) · [Installation](#installation) · [Quick Start](#quick-start) · [Tuning Parameters](#tuning-parameters) · [Shader Files](#shader-files) · [Coming from Shadertoy](#coming-from-shadertoy)
 
 ***
 
@@ -205,6 +205,59 @@ end
 - Colors have 8 bits per channel. A trail that is only multiplied stops fading before it is black, so the example also subtracts one level.
 - Feedback works in WebGPU pages, in the Metal renderer with metaco 0.3.0 or newer, and in the CPU renderer with a version of rlsl newer than 1.0.1.
 - `glaze shot --time` first renders the frames before that time, at 60 frames per second.
+
+## Coming from Shadertoy
+
+| Shadertoy | Glaze |
+|---|---|
+| `fragCoord`, `iResolution.xy` | The first and second block parameter. `point` is the corner of a pixel, so its center is `point + 0.5`. |
+| `iTime`, `iFrame` | `uniforms.time`, `uniforms.frame` |
+| `iMouse` | `uniforms.mouse`. `xy` also follows the pointer while no button is pressed. |
+| `fragColor = vec4(color, 1.0);` | `color`, a `vec3`, as the last line. Leave early with `return`. |
+| `float f(vec2 p) { ... }` | A method in `helpers` with its types in `functions` |
+| `#define STEPS 80`, `const float FAR = 20.0;` | `STEPS = 80` and `FAR = 20.0` in `helpers` |
+| `for (int i = 0; i < 80; i++)` | `80.times do \|i\|` |
+| `mat2(c, s, -s, c) * p` | The same, with rlsl 1.1.0 or newer |
+| `texture(iChannel0, uv)` of an image | `texture(uniforms.name, uv)` with `texture :name, file: "image.png"` in `params` |
+| `texture(iChannel0, uv)` of the buffer itself | `texture(uniforms.previous, uv)` with `feedback :previous` in `params` |
+| Buffer A to D as separate passes | Not supported. `feedback` covers effects whose state is the visible image. |
+
+A ported ray marcher looks like this:
+
+~~~ruby
+Glaze.shader(:spheres) do
+  params do
+    float :glow, default: 0.1, range: 0.01..0.5
+  end
+
+  functions do
+    define :scene, returns: :float, params: { p: :vec3 }
+  end
+
+  helpers do
+    STEPS = 80
+    FAR = 20.0
+
+    def scene(p)
+      cell = vec3(fract(p.x) - 0.5, p.y, fract(p.z) - 0.5)
+      min(length(cell) - 0.25, p.y + 0.3)
+    end
+  end
+
+  fragment do |point, resolution, uniforms|
+    uv = (point * 2.0 - resolution) / resolution.y
+    origin = vec3(uniforms.time, 0.8, 0.0)
+    direction = normalize(vec3(uv, 1.5))
+    travelled = 0.0
+    STEPS.times do |i|
+      distance = scene(origin + direction * travelled)
+      break if distance < 0.001 || travelled > FAR
+      travelled += distance
+    end
+    vec3(0.4, 0.7, 1.0) / (1.0 + travelled * travelled * uniforms.glow)
+  end
+end
+~~~
 
 ## Development
 

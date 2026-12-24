@@ -615,6 +615,17 @@ RSpec.describe Glaze do
     end
   end
 
+  it "counts frames in a window from 0, also after r is pressed" do
+    Dir.mktmpdir do |directory|
+      Dir.chdir(directory) do
+        File.write("count.rb", "Glaze.shader(:count) { fragment { |_p, _r, u| vec3((u.frame * 4.0 + 0.5) / 255.0) } }\n")
+        frames = run_session("count.rb", [], [], [{ type: :key_press, key: :r }], [])
+
+        expect(frames.map { |frame| frame.unpack1("C") }).to eq([0, 4, 0, 4])
+      end
+    end
+  end
+
   it "saves the displayed frame when s is pressed" do
     Dir.mktmpdir do |directory|
       Dir.chdir(directory) do
@@ -625,7 +636,7 @@ RSpec.describe Glaze do
         SHADER
         frames = run_session("mouse.rb", [{ type: :mouse_move, x: 1, y: 0 }], [{ type: :key_press, key: :s }])
 
-        expect(frames.last.unpack("C4")).to eq([102, 102, 0, 255])
+        expect(frames.last.unpack("C4")).to eq([102, 51, 0, 255])
         expect(Tessel.read(Dir["shots/*.png"].fetch(0)).bytes).to eq(frames.last)
       end
     end

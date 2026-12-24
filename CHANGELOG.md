@@ -28,6 +28,7 @@
 - Hide texture params, which cannot be tuned, from the parameter display and the panel.
 - Draw exported WebGPU pages whose shader uses no uniforms, such as `examples/gradient.rb` and new files from `glaze new`, and pages with textures. Both stayed black.
 - Show WebGPU errors in exported pages.
+- Count `frame` from 0 in windows, as recordings and WebGPU pages do. Windows started at 1, so a shader that drew its first image with `frame == 0` stayed black there.
 - Accept `helpers(:ruby)` and `fragment(:ruby)`, as RLSL's documentation writes them.
 - Name the file and line of mistakes in `functions`, and of all mistakes in a shader file below a symlink. Syntax errors name the file once.
 - List the parameters of the shader after an unknown name, and the range after a value outside it.

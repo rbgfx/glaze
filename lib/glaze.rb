@@ -474,7 +474,7 @@ module Glaze
             end
           end
           clock.tick
-          image = runner.render(width: @width, height: @height, time: clock.time, frame: clock.frame, mouse: input.mouse, params: params.values)
+          image = runner.render(width: @width, height: @height, time: clock.time, frame: clock.frame - 1, mouse: input.mouse, params: params.values)
           save_screenshot(runner, image, params) if save_shot
           if image
             draw_hud(image, runner.definition, params, reload_error) if show_hud

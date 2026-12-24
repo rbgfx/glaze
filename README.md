@@ -131,7 +131,7 @@ Glaze.shader(:gradient) do
 end
 ~~~
 
-Fragments use [RLSL syntax](https://github.com/rbgfx/rlsl#supported-syntax).
+Fragments use [RLSL syntax](https://github.com/rbgfx/rlsl#supported-syntax). Besides the parameters, the uniforms have `time` in seconds, `frame`, and `mouse`. `frame` counts from 0 in windows, recordings, and WebGPU pages, and starts again at 0 after pressing R.
 
 Declare the types of a helper method in `functions`, and define it in `helpers`:
 
@@ -193,7 +193,7 @@ end
 ~~~
 
 - Add 0.5 to the point to read the same pixel. Without it, the image drifts by half a pixel in each frame.
-- The previous frame is black at the start and after pressing R. To draw a first image, test `uniforms.frame < 2`.
+- The previous frame is black at the start and after pressing R. To draw a first image, test `uniforms.frame == 0`.
 - Colors have 8 bits per channel. A trail that is only multiplied stops fading before it is black, so the example also subtracts one level.
 - Feedback works in WebGPU pages, in the Metal renderer with metaco 0.3.0 or newer, and in the CPU renderer with a version of rlsl newer than 1.0.1.
 - `glaze shot --time` first renders the frames before that time, at 60 frames per second.

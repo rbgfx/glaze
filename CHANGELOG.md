@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.0 - 2026-12-24
 
 - Set parameters from the command line with `--set NAME=VALUE` in `run`, `shot`, `record` and `export`, or with `params:` in `Glaze.run_file` and `Glaze.export_webgpu`.
 - Describe the commands with `glaze --help` and `glaze COMMAND --help`, and print the version with `glaze --version`.

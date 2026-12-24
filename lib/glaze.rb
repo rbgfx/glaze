@@ -4,7 +4,10 @@ require "json"
 require "pathname"
 require "fileutils"
 require "cgi"
+require "etc"
 require "ripper"
+require "stringio"
+require "tempfile"
 require "tessel"
 
 require_relative "glaze/version"
@@ -674,6 +677,116 @@ module Glaze
         (value + alignment - 1) / alignment * alignment
       end
       private_class_method :align
+    end
+
+    # Encodes a GIF in several processes, because choosing and applying the colors of a frame takes most of the
+    # time of a recording and threads would share one core. The file equals the one that a single writer makes.
+    module GIF
+      LONGEST_CHUNK = 16
+      private_constant :LONGEST_CHUNK
+
+      module_function
+
+      # Yields the number of each frame, and expects its image.
+      # Calls progress with the number of finished frames.
+      def write(path, width:, height:, fps:, frame_count:, progress: proc {}, processes: Etc.nprocessors, &render)
+        options = { width: width, height: height, loop: true, palette: :per_frame }
+        return write_alone(path, options, fps, frame_count, progress, &render) unless processes > 1 && Process.respond_to?(:fork)
+
+        chunk_length = frame_count.fdiv(processes).ceil.clamp(1, LONGEST_CHUNK)
+        chunks = (0...frame_count).each_slice(chunk_length)
+        finished = 0
+        encoders = []
+        before = nil
+        replace(path) do |output|
+          collect = lambda do
+            progress.call(finished)
+            output.write(encoders.first.read)
+            encoders.shift.close
+            raise Error, "a process that encodes the GIF failed" unless $?.success?
+
+            finished += chunk_length
+          end
+          chunks.each do |frames|
+            images = frames.map(&render)
+            collect.call if encoders.length == processes
+            ending = frames.last == frame_count - 1
+            encoders << fork_encoder { encode(images, before, frames.first, ending, fps, options) }
+            before = images.last
+          end
+          collect.call until encoders.empty?
+        end
+      ensure
+        encoders&.each do |encoder|
+          Process.kill(:KILL, encoder.pid)
+          encoder.close
+        end
+      end
+
+      def write_alone(path, options, fps, frame_count, progress)
+        Flipbook::GIF::Writer.open(path, **options) do |writer|
+          frame_count.times do |frame|
+            progress.call(frame)
+            writer.add(yield(frame), delay: Rational(1, fps))
+          end
+        end
+      end
+      private_class_method :write_alone
+
+      # Keeps an existing file until the new one is complete.
+      def replace(path)
+        mode = File.exist?(path) ? File.stat(path).mode & 0o777 : 0o666 & ~File.umask
+        temporary = Tempfile.create(".glaze-", File.dirname(path), binmode: true)
+        yield temporary
+        temporary.close
+        File.chmod(mode, temporary.path)
+        File.rename(temporary.path, path)
+      rescue Exception
+        FileUtils.rm_f(temporary.path) if temporary
+        raise
+      end
+      private_class_method :replace
+
+      # Returns a stream of what the block returns.
+      def fork_encoder
+        stream = IO.popen("-", "rb")
+        return stream if stream
+
+        begin
+          trap(:INT, "DEFAULT")
+          $stdout.binmode.write(yield)
+          $stdout.flush
+        rescue Exception => e
+          $stderr.puts(e.message)
+          exit!(1)
+        end
+        exit!(0)
+      end
+      private_class_method :fork_encoder
+
+      # The part of the file from the first of the images to the last one.
+      # The writer stores frames as the difference from the frame before, and rounds delays by their sum.
+      # So it gets the frame before the images too, with the delay of all frames until then.
+      def encode(images, before, first, ending, fps, options)
+        $VERBOSE = nil if before # The first process already warned about short delays.
+        io = StringIO.new("".b)
+        writer = Flipbook::GIF::Writer.new(io, **options)
+        start = 0
+        if before
+          header_end = io.pos
+          # Whole seconds do not change the rounding, and GIF delays have a limit.
+          writer.add(before, delay: Rational(first, fps) % 1 + 1)
+          # Flipbook stores a frame when the next one arrives, and before version 0.4.0 at once.
+          start = io.pos > header_end ? io.pos : nil
+        end
+        images.each do |image|
+          writer.add(image, delay: Rational(1, fps))
+          start ||= io.pos
+        end
+        writer.close
+        io.string.byteslice(start..(ending ? -1 : -2))
+      end
+      private_class_method :encode
     end
 
     module WebGPU

@@ -107,6 +107,8 @@ begin
     Glaze.capture(definition, output, time: time, size: size, params: definition.param_values(params))
     puts output
   when "record"
+    # Encoding a GIF is mostly Ruby code, which YJIT runs in about half the time. Ruby 3.3 can turn it on here.
+    RubyVM::YJIT.enable if defined?(RubyVM::YJIT) && RubyVM::YJIT.respond_to?(:enable)
     destination = "frames"
     fps = 30
     seconds = 1.0
@@ -142,14 +144,18 @@ begin
       output = destination == "frames" ? "#{File.basename(path, ".rb")}.#{record_format == :apng ? "apng" : "gif"}" : destination
       valid_extensions = record_format == :gif ? [".gif"] : %w[.png .apng]
       raise ArgumentError, "#{record_format} output must use #{valid_extensions.join(" or ")}" unless valid_extensions.include?(File.extname(output).downcase)
-      writer_class = record_format == :gif ? Flipbook::GIF::Writer : Flipbook::APNG::Writer
-      options = { width: size[0], height: size[1], loop: true }
-      options[:palette] = :per_frame if record_format == :gif
-      writer_class.open(output, **options) do |writer|
-        frame_count.times do |frame|
-          show_progress.call(frame, frame_count)
-          image = runner.render(width: size[0], height: size[1], time: frame.to_f / fps, frame: frame, params: params)
-          writer.add(image, delay: Rational(1, fps))
+      render = lambda do |frame|
+        runner.render(width: size[0], height: size[1], time: frame.to_f / fps, frame: frame, params: params)
+      end
+      if record_format == :gif
+        Glaze::Export::GIF.write(output, width: size[0], height: size[1], fps: fps, frame_count: frame_count,
+                                 progress: ->(frame) { show_progress.call(frame, frame_count) }, &render)
+      else
+        Flipbook::APNG::Writer.open(output, width: size[0], height: size[1], loop: true) do |writer|
+          frame_count.times do |frame|
+            show_progress.call(frame, frame_count)
+            writer.add(render.call(frame), delay: Rational(1, fps))
+          end
         end
       end
       show_progress.call(frame_count, frame_count)

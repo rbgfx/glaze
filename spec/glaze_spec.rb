@@ -181,6 +181,49 @@ RSpec.describe Glaze do
     end
   end
 
+  describe "encoding a GIF in several processes" do
+    require "flipbook"
+
+    around do |example|
+      Dir.mktmpdir { |directory| Dir.chdir(directory) { example.run } }
+    end
+
+    def frame_image(frame)
+      Tessel::Image.new(8, 4, fill: [40, 60, 90, 255]).tap do |image|
+        8.times { |x| image[x, frame % 4] = [x * 30, frame * 5, 200, 255] unless frame % 6 == 5 }
+      end
+    end
+
+    it "writes the same file as a single writer" do
+      skip "no fork" unless Process.respond_to?(:fork)
+      [[1, 30], [2, 30], [47, 30], [47, 7]].each do |frame_count, fps|
+        Flipbook::GIF::Writer.open("single.gif", width: 8, height: 4, loop: true, palette: :per_frame) do |writer|
+          frame_count.times { |frame| writer.add(frame_image(frame), delay: Rational(1, fps)) }
+        end
+        [1, 3, 50].each do |processes|
+          Glaze::Export::GIF.write("several.gif", width: 8, height: 4, fps: fps, frame_count: frame_count, processes: processes) { |frame| frame_image(frame) }
+          expect(File.binread("several.gif")).to eq(File.binread("single.gif")), "#{frame_count} frames, #{fps} fps, #{processes} processes"
+        end
+      end
+    end
+
+    it "keeps the previous file and leaves nothing behind when a frame fails" do
+      File.write("movie.gif", "previous")
+      write = lambda do |bad_frame|
+        Glaze::Export::GIF.write("movie.gif", width: 8, height: 4, fps: 30, frame_count: 20, processes: 2) { |frame| frame == 15 ? bad_frame.call : frame_image(frame) }
+      end
+
+      expect { write.call(-> { raise "no frame" }) }.to raise_error("no frame")
+      if Process.respond_to?(:fork)
+        expect { expect { write.call(-> { Tessel::Image.new(1, 1) }) }.to raise_error(Glaze::Error, /encodes the GIF/) }
+          .to output(/dimensions/).to_stderr_from_any_process
+      end
+      expect(Dir.children(".")).to eq(["movie.gif"])
+      expect(File.read("movie.gif")).to eq("previous")
+      expect { Process.wait }.to raise_error(Errno::ECHILD)
+    end
+  end
+
   it "records shader frames as GIF or APNG when requested" do
     root = File.expand_path("..", __dir__)
     shader = File.join(root, "examples", "gradient.rb")

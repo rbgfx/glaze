@@ -25,6 +25,7 @@
 - Find texture files relative to the current directory instead of its parent for shaders that `Glaze.load_file` did not load.
 - Find the textures of a screenshot with `glaze run --from-png`, which looked for them in the temporary directory.
 - Write the PNG frames of `glaze record` on every core, which takes about a quarter of the time on 12 cores.
+- Write the GIF of `glaze record --gif` on every core, and with YJIT on Ruby 3.3 or newer. A plasma recording takes about a fifth of the time on 12 cores, and the file is the same.
 - Hide texture params, which cannot be tuned, from the parameter display and the panel.
 - Draw exported WebGPU pages whose shader uses no uniforms, such as `examples/gradient.rb` and new files from `glaze new`, and pages with textures. Both stayed black.
 - Show WebGPU errors in exported pages.

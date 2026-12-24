@@ -415,6 +415,34 @@ RSpec.describe Glaze do
       expect(exported.to_h { |param| param.values_at("name", "default") }).to eq("gain" => 0.4, "offset" => [0.0, 0.0])
     end
 
+    it "changes them during a recording" do
+      _stdout, stderr, status = glaze("record", "settable.rb", "--sweep", "gain=0..1..0.5", "--sweep", "offset=0.2,1..1,0.2", "--set", "gain=0.3", "--fps", "5", "--size", "1x1")
+      expect(status.success?).to be(true), stderr
+      recorded = Dir["frames/*.png"].sort.map { |path| Tessel.read(path) }
+      expect(recorded.map { |image| image[0, 0].first(3) }).to eq([[0, 51, 255], [127, 102, 204], [255, 153, 153], [191, 204, 102], [127, 255, 51]])
+      expect(JSON.parse(recorded[2].metadata["glaze:uniforms"])["gain"]).to eq(1.0)
+
+      ["gain=0", "gain", "gain=0..2", "gain=0..", "gain=0...1", "gain=0..1,1", "missing=0..1"].each do |sweep|
+        _stdout, stderr, status = glaze("record", "settable.rb", "--sweep", sweep, "-o", "rejected")
+        expect(status.success?).to be(false), sweep
+        expect(stderr).to match(/\Aglaze: .*\n\z/)
+        expect(File.exist?("rejected")).to be(false)
+      end
+    end
+
+    it "keeps int parameters whole and does not change conditions during a recording" do
+      definition = Glaze::Definition.new(:whole)
+      definition.params do
+        int :count, default: 1, range: 1...5
+        bool :on
+      end
+
+      sweep = Glaze::Sweep.new(definition, "count" => [1, 4])
+      expect([0.0, 0.5, 1.0].map { |position| sweep.at(position) }).to eq([{ count: 1 }, { count: 3 }, { count: 4 }])
+      expect(Glaze::Sweep.new(definition, {}).at(0.5)).to eq({})
+      expect { Glaze::Sweep.new(definition, "on" => [false, true]) }.to raise_error(ArgumentError, "on: only numbers can change during a recording")
+    end
+
     it "rejects values that do not fit the declaration" do
       %w[gain=2 gain=fast gain missing=1 offset=1].each do |assignment|
         _stdout, stderr, status = glaze("shot", "settable.rb", "--set", assignment, "--size", "1x1")

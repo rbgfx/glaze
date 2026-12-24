@@ -108,6 +108,12 @@ glaze shot examples/plasma.rb --time 1.5 --set speed=2.5 -o fast.png
 glaze export examples/plasma.rb plasma.html --set speed=2.5
 ~~~
 
+Let a parameter change during a recording with `--sweep`. It moves evenly from the first value to the last one, also through values between them, so `0..4..0` ends where it starts:
+
+~~~sh
+glaze record examples/plasma.rb --seconds 4 --sweep speed=0..4..0 --gif -o sweep.gif
+~~~
+
 From Ruby, pass `params:`:
 
 ~~~ruby

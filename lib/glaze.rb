@@ -537,6 +537,31 @@ module Glaze
     end
   end
 
+  # Parameters that change during a recording, evenly from each of their values to the next.
+  class Sweep
+    def initialize(definition, stops)
+      @stops = stops.to_h do |name, values|
+        type = definition.param_values(name => values.first).then { definition.param(name).type }
+        raise ArgumentError, "#{name}: only numbers can change during a recording" if type == :bool
+
+        values.each { |value| definition.param_values(name => value) }
+        [name.to_sym, [type, values]]
+      end
+    end
+
+    # position runs from 0.0 for the first frame to 1.0 for the last one.
+    def at(position)
+      @stops.transform_values do |type, values|
+        index = [(position * (values.length - 1)).floor, values.length - 2].min
+        part = position * (values.length - 1) - index
+        from, to = values[index, 2].map { |value| Array(value) }
+        blended = from.zip(to).map { |first, last| first * (1 - part) + last * part }
+        blended = blended.map(&:round) if type == :int
+        values.first.is_a?(Array) ? blended : blended.first
+      end
+    end
+  end
+
   class Clock
     attr_reader :time, :frame
 

@@ -24,14 +24,18 @@ set_size = lambda do |value|
   size = value.split("x").map(&:to_i)
 end
 
+parse_value = lambda do |value|
+  components = JSON.parse("[#{value}]")
+  components.length == 1 ? components.first : components
+rescue JSON::ParserError
+  raise OptionParser::InvalidArgument, "expected a number, true, false, or comma-separated numbers"
+end
+
 params = {}
 set_param = lambda do |assignment|
   name, value = assignment.split("=", 2)
   raise OptionParser::InvalidArgument, "expected NAME=VALUE" unless value
-  components = JSON.parse("[#{value}]")
-  params[name] = components.length == 1 ? components.first : components
-rescue JSON::ParserError
-  raise OptionParser::InvalidArgument, "expected a number, true, false, or comma-separated numbers"
+  params[name] = parse_value.call(value)
 end
 
 shader_path = lambda do
@@ -113,6 +117,7 @@ begin
     fps = 30
     seconds = 1.0
     record_format = nil
+    stops = {}
     OptionParser.new do |opts|
       opts.banner = "Usage: glaze record FILE [options]"
       opts.on("-o PATH", "Output directory (default frames), or the --gif or --apng file") { |value| destination = value }
@@ -120,6 +125,12 @@ begin
       opts.on("--seconds N", Float, "Duration (default 1)") { |value| seconds = value }
       opts.on("--size SIZE", "Image size (default 640x360)", &set_size)
       opts.on("--set NAME=VALUE", "Set a parameter", &set_param)
+      opts.on("--sweep NAME=FROM..TO", "Change a parameter during the recording") do |assignment|
+        name, value = assignment.split("=", 2)
+        values = value.to_s.split("..", -1)
+        raise OptionParser::InvalidArgument, "expected NAME=FROM..TO" if values.length < 2
+        stops[name] = values.map(&parse_value)
+      end
       opts.on("--gif", "Write a GIF") do
         raise OptionParser::InvalidArgument, "choose either --gif or --apng" if record_format
         record_format = :gif
@@ -133,8 +144,10 @@ begin
     path = shader_path.call
     definition = Glaze.load_file(path)
     params = definition.param_values(params)
+    sweep = Glaze::Sweep.new(definition, stops)
     runner = Glaze::Runners::CPU.new(definition)
     frame_count = (seconds * fps).ceil
+    params_at = ->(frame) { params.merge(sweep.at(frame.fdiv([frame_count - 1, 1].max))) }
     if record_format
       begin
         require "flipbook"
@@ -145,7 +158,7 @@ begin
       valid_extensions = record_format == :gif ? [".gif"] : %w[.png .apng]
       raise ArgumentError, "#{record_format} output must use #{valid_extensions.join(" or ")}" unless valid_extensions.include?(File.extname(output).downcase)
       render = lambda do |frame|
-        runner.render(width: size[0], height: size[1], time: frame.to_f / fps, frame: frame, params: params)
+        runner.render(width: size[0], height: size[1], time: frame.to_f / fps, frame: frame, params: params_at.call(frame))
       end
       if record_format == :gif
         Glaze::Export::GIF.write(output, width: size[0], height: size[1], fps: fps, frame_count: frame_count,
@@ -167,10 +180,11 @@ begin
       writers = []
       frame_count.times do |frame|
         show_progress.call(frame, frame_count)
-        image = runner.render(width: size[0], height: size[1], time: frame.to_f / fps, frame: frame, params: params)
+        frame_params = params_at.call(frame)
+        image = runner.render(width: size[0], height: size[1], time: frame.to_f / fps, frame: frame, params: frame_params)
         writers.shift.join if writers.length == Etc.nprocessors
         writers << Thread.new do
-          Glaze.save_capture(image, definition, File.join(destination, format("frame_%05d.png", frame)), params: params)
+          Glaze.save_capture(image, definition, File.join(destination, format("frame_%05d.png", frame)), params: frame_params)
         end
       end
       writers.each(&:join)

@@ -25,10 +25,12 @@ set_size = lambda do |value|
 end
 
 parse_value = lambda do |value|
+  next value if value.start_with?("#")
+
   components = JSON.parse("[#{value}]")
   components.length == 1 ? components.first : components
 rescue JSON::ParserError
-  raise OptionParser::InvalidArgument, "expected a number, true, false, or comma-separated numbers"
+  raise OptionParser::InvalidArgument, "expected a number, true, false, comma-separated numbers, or a color such as #ff8800"
 end
 
 params = {}

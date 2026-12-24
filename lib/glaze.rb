@@ -18,7 +18,7 @@ module Glaze
   FEEDBACK_FPS = 60
   TYPE_SIZES = { float: [4, 4], int: [4, 4], bool: [4, 4], vec2: [8, 8], vec3: [12, 16], vec4: [16, 16] }.freeze
 
-  Param = Struct.new(:name, :type, :default, :range, :step, :file, keyword_init: true) do
+  Param = Struct.new(:name, :type, :default, :range, :step, :file, :color, keyword_init: true) do
     def maximum
       return range.exclude_end? ? range.end.ceil - 1 : range.end.floor if type == :int
 
@@ -46,6 +46,12 @@ module Glaze
         validate(type, default, range, step)
         @params << Param.new(name: name, type: type, default: default, range: range, step: step)
       end
+    end
+
+    # Declares a vec3 that panels edit with a color picker. The default is a hex code or three numbers from 0.0 to 1.0.
+    def color(name, default: "#ffffff")
+      vec3(name, default: Glaze.parse_color(default))
+      @params.last.color = true
     end
 
     def texture(name, file:)
@@ -157,6 +163,7 @@ module Glaze
         raise ArgumentError, "unknown uniform#{"; the shader has #{@params.map(&:name).join(", ")}" if @params.any?}" unless declared
         raise ArgumentError, "texture uniforms cannot be set" if declared.type == :sampler2D
 
+        value = Glaze.parse_color(value) if declared.color
         ParamsContext.new.public_send(declared.type, declared.name, default: value, range: declared.range)
         [declared.name, value]
       rescue TypeError, ArgumentError => e
@@ -201,7 +208,7 @@ module Glaze
         builder.helpers(&@helper_blocks.first)
       end
       raise Error, "shader #{@name} has no fragment" unless @fragment_block
-      builder.fragment(&@fragment_block)
+      builder.fragment(:ruby, &@fragment_block)
       builder
     end
 
@@ -252,6 +259,10 @@ module Glaze
 
               if param.range && %i[float int].include?(param.type)
                 values[param.name] = ui.slider(param.name.to_s, values[param.name], param.range.begin..param.maximum)
+              elsif param.color
+                levels = values[param.name].map { |channel| (channel * 255).round }
+                edited = ui.color_edit(param.name.to_s, levels)
+                values[param.name] = edited.map { |level| level.round / 255.0 } unless edited == levels
               else
                 ui.label("#{param.name}: #{values[param.name].inspect}")
               end
@@ -544,8 +555,7 @@ module Glaze
         type = definition.param_values(name => values.first).then { definition.param(name).type }
         raise ArgumentError, "#{name}: only numbers can change during a recording" if type == :bool
 
-        values.each { |value| definition.param_values(name => value) }
-        [name.to_sym, [type, values]]
+        [name.to_sym, [type, values.map { |value| definition.param_values(name => value).values.first }]]
       end
     end
 
@@ -843,7 +853,7 @@ module Glaze
         ])
         source = definition.rlsl_builder.build_wgsl_shader
         exported_params = value_params.map do |param|
-          { name: param.name, type: param.type, default: values.fetch(param.name, param.default),
+          { name: param.name, type: param.type, color: param.color, default: values.fetch(param.name, param.default),
             range: param.range && [param.range.begin, param.range.end], exclude_end: param.range&.exclude_end?, step: param.step }
         end
         script_json = ->(value) { JSON.generate(value).gsub("</", "<\\/") }
@@ -878,6 +888,16 @@ module Glaze
 
   def definitions
     @definitions ||= []
+  end
+
+  # Returns a hex code such as "#ff8800" or "#f80" as three numbers from 0.0 to 1.0, and other values as they are.
+  def parse_color(value)
+    return value unless value.is_a?(String)
+
+    digits = value[/\A#(\h{3}|\h{6})\z/, 1]
+    raise ArgumentError, "color must be a hex code such as \"#ff8800\" or three numbers, got #{value.inspect}" unless digits
+
+    digits.scan(digits.length == 3 ? /./ : /../).map { |channel| (channel.length == 1 ? channel * 2 : channel).hex / 255.0 }
   end
 
   # Texture params are read from directory, which is the directory of the shader file by default.

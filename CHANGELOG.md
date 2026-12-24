@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Declare colors with `color :sky, default: "#203060"`, a `vec3` that the panel shows as sliders and exported pages show as a color picker. `--set sky=#ff8800` and `--sweep sky=#000000..#ffffff` accept hex codes too.
+- Compile a fragment without block parameters, as in `fragment { vec3(1.0, 0.0, 0.0) }`, which failed with a stack trace.
+
 ## 0.2.0 - 2026-12-24
 
 - Set parameters from the command line with `--set NAME=VALUE` in `run`, `shot`, `record` and `export`, or with `params:` in `Glaze.run_file` and `Glaze.export_webgpu`.

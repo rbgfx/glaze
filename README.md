@@ -170,6 +170,21 @@ end
 
 A helper can also read parameters itself, as in `u.density`. The CPU and Metal renderers need a version of rlsl newer than 1.0.1 for that.
 
+A color parameter is a `vec3` with a hex code or three numbers from 0.0 to 1.0 as its default. `glaze run --panel` shows sliders for it, exported pages show a color picker, and `--set sky=#203060` sets it:
+
+~~~ruby
+Glaze.shader(:dusk) do
+  params do
+    color :sky, default: "#203060"
+    color :horizon, default: "#ff8844"
+  end
+
+  fragment do |point, resolution, uniforms|
+    mix(uniforms.horizon, uniforms.sky, smoothstep(0.0, 0.8, point.y / resolution.y))
+  end
+end
+~~~
+
 A texture parameter names a PNG file relative to the shader file:
 
 ~~~ruby
@@ -219,6 +234,8 @@ end
 | `for (int i = 0; i < 80; i++)` | `80.times do \|i\|` |
 | `mat2(c, s, -s, c) * p` | The same, with rlsl 1.1.0 or newer |
 | `texture(iChannel0, uv)` of an image | `texture(uniforms.name, uv)` with `texture :name, file: "image.png"` in `params` |
+| `iChannelResolution[0].xy` | `textureSize(uniforms.name)`, with an rlsl version newer than 1.1.0 |
+| A hand-written `hash` or `noise` | The same, or the built-in `noise(p)` with an rlsl version newer than 1.1.0 |
 | `texture(iChannel0, uv)` of the buffer itself | `texture(uniforms.previous, uv)` with `feedback :previous` in `params` |
 | Buffer A to D as separate passes | Not supported. `feedback` covers effects whose state is the visible image. |
 

@@ -496,6 +496,69 @@ RSpec.describe Glaze do
     expect(values[:gain]).to be > 0.0
   end
 
+  describe "color params" do
+    let(:definition) do
+      Glaze::Definition.new(:tinted).tap do |definition|
+        definition.params { color :tint, default: "#ff8800" }
+        definition.fragment { |_p, _r, u| u.tint }
+      end
+    end
+
+    it "are vec3 uniforms that take hex codes" do
+      expect(definition.param(:tint).type).to eq(:vec3)
+      expect(Glaze::Runners::CPU.new(definition).render(width: 1, height: 1)[0, 0]).to eq([255, 136, 0, 255])
+      expect(definition.param_values("tint" => "#08f")).to eq(tint: [0.0, 136 / 255.0, 1.0])
+      expect(definition.param_values(tint: [0.5, 0, 1])).to eq(tint: [0.5, 0, 1])
+      expect(Glaze::Sweep.new(definition, "tint" => ["#000", "#fff"]).at(0.5)).to eq(tint: [0.5, 0.5, 0.5])
+    end
+
+    it "reject other text" do
+      ["red", "#ff88", "ff8800", "#ff8800\n", ""].each do |text|
+        expect { definition.param_values("tint" => text) }.to raise_error(ArgumentError, /tint: color must be a hex code such as "#ff8800"/)
+        expect { Glaze::ParamsContext.new.color(:tint, default: text) }.to raise_error(ArgumentError, /hex code/)
+      end
+      expect { Glaze::ParamsContext.new.color(:tint, default: [1.0]) }.to raise_error(ArgumentError, /wrong length/)
+    end
+
+    it "have sliders in the panel, which keeps an untouched color exactly" do
+      panel = Glaze::Runners::ParamPanel.new(definition)
+      values = { tint: [0.123456, 0.5, 0.0] }
+      image = Tessel::Image.new(400, 200)
+      panel.render(image, events: [], values: values)
+      expect(values[:tint]).to eq([0.123456, 0.5, 0.0])
+
+      panel.render(image, events: [{ type: :mouse_press, x: 100, y: 40 }], values: values)
+      expect(values[:tint]).not_to eq([0.123456, 0.5, 0.0])
+      expect(values[:tint]).to all(be_between(0.0, 1.0))
+    end
+
+    it "are marked for the color picker of WebGPU pages" do
+      Dir.mktmpdir do |directory|
+        html = File.read(Glaze.export_webgpu(definition, File.join(directory, "tinted.html"), params: { tint: "#fff" }))
+        expect(JSON.parse(html[/const params = (\[.*\]);$/, 1])).to match([a_hash_including("name" => "tint", "type" => "vec3", "color" => true, "default" => [1.0, 1.0, 1.0])])
+      end
+    end
+
+    it "can be set from the command line" do
+      Dir.mktmpdir do |directory|
+        path = File.join(directory, "tinted.rb")
+        File.write(path, "Glaze.shader(:tinted) do\n  params { color :tint }\n  fragment { |_p, _r, u| u.tint }\nend\n")
+        output = File.join(directory, "tinted.png")
+        _stdout, stderr, status = glaze("shot", path, "--set", "tint=#ff8800", "--size", "1x1", "-o", output)
+        expect(status.success?).to be(true), stderr
+        expect(Tessel.read(output)[0, 0]).to eq([255, 136, 0, 255])
+      end
+    end
+  end
+
+  it "compiles a fragment without block parameters" do
+    definition = Glaze::Definition.new(:plain)
+    definition.fragment { vec3(1.0, 0.0, 0.4) }
+
+    expect(Glaze::Runners::CPU.new(definition).render(width: 1, height: 1)[0, 0]).to eq([255, 0, 102, 255])
+    expect(definition.rlsl_builder.build_wgsl_shader).to include("vec3<f32>(1.0, 0.0, 0.4)")
+  end
+
   it "validates uniform declarations and honors exclusive ranges" do
     context = Glaze::ParamsContext.new
     expect { context.float(:value, default: 2, range: 0.0...1.0) }.to raise_error(ArgumentError, /outside/)

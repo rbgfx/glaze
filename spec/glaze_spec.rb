@@ -51,6 +51,34 @@ RSpec.describe Glaze do
     Glaze.definitions.clear
   end
 
+  it "smooths edges without moving them or changing even colors" do
+    Dir.mktmpdir do |directory|
+      Dir.chdir(directory) do
+        File.write("edge.rb", <<~SHADER)
+          Glaze.shader(:edge) do
+            fragment { |p, _r, _u| vec3(step(1.0, p.x) * 50.0 - step(2.5, p.x) * 60.0, step(1.0, p.y), 0.4) }
+          end
+        SHADER
+        channels = lambda do |*options|
+          _, error, status = glaze("shot", "edge.rb", "--size", "4x3", *options)
+          raise error unless status.success?
+
+          image = Tessel.read("shot.png")
+          [(0..3).map { |x| image[x, 0][0] }, (0..2).map { |y| image[0, y][1] }.minmax, image[0, 0][2]]
+        end
+
+        expect(channels.call).to eq([[0, 255, 255, 0], [0, 255], 102])
+        expect(channels.call("--antialias")).to eq([[0, 127, 255, 0], [0, 255], 102])
+        _, error, status = glaze("record", "edge.rb", "--size", "4x3", "--seconds", "0.1", "--fps", "10", "--antialias")
+        expect([error, status.success?]).to eq(["", true])
+        expect(Tessel.read("frames/frame_00000.png").bytes).to eq(Tessel.read("shot.png").bytes)
+
+        File.write("trail.rb", "Glaze.shader(:trail) { params { feedback :last }; fragment { |p, r, u| texture(u.last, p / r).rgb } }\n")
+        expect(glaze("shot", "trail.rb", "--antialias")[1]).to match(/antialiasing would blur the previous frame/)
+      end
+    end
+  end
+
   it "names a missing shader file" do
     expect(glaze("shot", "missing.rb")[1]).to eq("glaze: missing.rb: No such file or directory - missing.rb\n")
   end

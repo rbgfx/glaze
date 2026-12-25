@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Smooth the edges of shapes with `--antialias` in `glaze shot` and `glaze record`, and with `antialias: true` in `Glaze.capture`.
+
 ## 0.3.0 - 2026-12-25
 
 - Declare colors with `color :sky, default: "#203060"`, a `vec3` that the panel shows as sliders and exported pages show as a color picker. `--set sky=#ff8800` and `--sweep sky=#000000..#ffffff` accept hex codes too.

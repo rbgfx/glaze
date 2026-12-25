@@ -68,6 +68,12 @@ glaze export examples/plasma.rb plasma.html
 
 `glaze record` writes PNG frames by default. The `--gif` and `--apng` options stream an animation through the optional Flipbook gem; with either option, `-o` names the output file.
 
+`--antialias` smooths the edges of shapes in `glaze shot` and `glaze record`. It mixes four colors for each pixel, so drawing takes up to four times as long, but writing the file usually takes most of the time. From Ruby, pass `antialias: true` to `Glaze.capture`. It does not work with `feedback` params, because it would blur the previous frame:
+
+~~~sh
+glaze shot examples/plasma.rb --antialias -o smooth.png
+~~~
+
 Run a fixed number of headless CPU frames:
 
 ~~~sh

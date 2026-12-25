@@ -102,15 +102,17 @@ begin
   when "shot"
     output = "shot.png"
     time = 0.0
+    antialias = false
     OptionParser.new do |opts|
       opts.banner = "Usage: glaze shot FILE [options]"
+      opts.on("--antialias", "Smooth the edges of shapes") { antialias = true }
       opts.on("-o PATH", "Output file (default shot.png)") { |value| output = value }
       opts.on("--time SECONDS", Float, "Shader time (default 0)") { |value| time = value }
       opts.on("--size SIZE", "Image size (default 640x360)", &set_size)
       opts.on("--set NAME=VALUE", "Set a parameter", &set_param)
     end.parse!(ARGV)
     definition = Glaze.load_file(shader_path.call)
-    Glaze.capture(definition, output, time: time, size: size, params: definition.param_values(params))
+    Glaze.capture(definition, output, time: time, size: size, params: definition.param_values(params), antialias: antialias)
     puts output
   when "record"
     # Encoding a GIF is mostly Ruby code, which YJIT runs in about half the time. Ruby 3.3 can turn it on here.
@@ -120,8 +122,10 @@ begin
     seconds = 1.0
     record_format = nil
     stops = {}
+    antialias = false
     OptionParser.new do |opts|
       opts.banner = "Usage: glaze record FILE [options]"
+      opts.on("--antialias", "Smooth the edges of shapes") { antialias = true }
       opts.on("-o PATH", "Output directory (default frames), or the --gif or --apng file") { |value| destination = value }
       opts.on("--fps N", Integer, "Frames per second (default 30)") { |value| fps = value }
       opts.on("--seconds N", Float, "Duration (default 1)") { |value| seconds = value }
@@ -147,7 +151,7 @@ begin
     definition = Glaze.load_file(path)
     params = definition.param_values(params)
     sweep = Glaze::Sweep.new(definition, stops)
-    runner = Glaze::Runners::CPU.new(definition)
+    runner = Glaze::Runners::CPU.new(definition, antialias: antialias)
     frame_count = (seconds * fps).ceil
     params_at = ->(frame) { params.merge(sweep.at(frame.fdiv([frame_count - 1, 1].max))) }
     if record_format

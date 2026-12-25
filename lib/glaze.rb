@@ -303,17 +303,24 @@ module Glaze
     class CPU
       include Feedback
 
+      # The places inside of a pixel, around its own, whose colors antialiasing mixes. No two share a row or a column,
+      # which smooths level and upright edges best.
+      SAMPLES = [[-0.375, -0.125], [0.125, -0.375], [0.375, 0.125], [-0.125, 0.375]].freeze
+      private_constant :SAMPLES
+
       attr_reader :definition
 
-      def initialize(definition)
+      def initialize(definition, antialias: false)
         require "rlsl"
+        raise Error, "antialiasing would blur the previous frame that feedback params read" if antialias && definition.feedback?
+
         if definition.params.any? { |param| param.type == :sampler2D } && !RLSL::UniformTypes.compiled_types.include?(:sampler2D)
           raise Error, "feedback params require rlsl newer than 1.0.1" if definition.feedback?
           raise Error, "texture params require the Metal renderer or rlsl newer than 1.0.1"
         end
         @definition = definition
         @textures = definition.texture_images
-        @shader = rgba_builder(definition).compile_and_load
+        @shader = rgba_builder(definition, antialias).compile_and_load
       end
 
       def render(width:, height:, time: 0.0, frame: 0, mouse: [0.0, 0.0, 0.0, 0.0], params: {})
@@ -328,7 +335,7 @@ module Glaze
 
       # rlsl's C renderer writes BGRA, while Tessel and RBGL use RGBA.
       # Swapping red and blue in the shader is much cheaper than converting each frame.
-      def rgba_builder(definition)
+      def rgba_builder(definition, antialias)
         source = definition.rlsl_builder
         fragment = source.transpile_fragment(:c)
         helpers = source.transpile_helpers(:c)
@@ -340,10 +347,19 @@ module Glaze
         # rlsl drops the fraction of a color level, which would darken feedback in each frame. GPUs round it.
         rounding = definition.feedback? ? " + 0.5f / 255.0f" : ""
         builder.fragment(:c) do
-          "vec3 color = glaze_fragment(frag_coord, resolution, u);\n" \
+          "#{antialias ? mixed_color : "vec3 color = glaze_fragment(frag_coord, resolution, u);\n"}" \
             "return vec3_new(color.z#{rounding}, color.y#{rounding}, color.x#{rounding});"
         end
         builder
+      end
+
+      # Limits each color first, so a very bright side of an edge does not hide the other one.
+      def mixed_color
+        samples = SAMPLES.map do |x, y|
+          "sample = glaze_fragment(vec2_new(frag_coord.x + #{x}f, frag_coord.y + #{y}f), resolution, u);\n" +
+            %w[x y z].map { |channel| "color.#{channel} += fminf(fmaxf(sample.#{channel}, 0.0f), 1.0f) * #{1.0 / SAMPLES.length}f;\n" }.join
+        end
+        "vec3 color = vec3_new(0.0f, 0.0f, 0.0f), sample;\n#{samples.join}"
       end
     end
 
@@ -953,8 +969,8 @@ module Glaze
   end
 
   # A shader with feedback depends on the frames before the captured one, which are rendered first.
-  def capture(definition, path, time: 0.0, params: {}, size: [640, 360])
-    runner = Runners::CPU.new(definition)
+  def capture(definition, path, time: 0.0, params: {}, size: [640, 360], antialias: false)
+    runner = Runners::CPU.new(definition, antialias: antialias)
     frame = definition.feedback? ? (time * FEEDBACK_FPS).floor : 0
     frame.times do |index|
       runner.render(width: size[0], height: size[1], time: index.fdiv(FEEDBACK_FPS), frame: index, params: params)

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 - 2026-12-25
 
 - Declare colors with `color :sky, default: "#203060"`, a `vec3` that the panel shows as sliders and exported pages show as a color picker. `--set sky=#ff8800` and `--sweep sky=#000000..#ffffff` accept hex codes too.
 - Compile a fragment without block parameters, as in `fragment { vec3(1.0, 0.0, 0.0) }`, which failed with a stack trace.

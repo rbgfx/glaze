@@ -3,7 +3,7 @@
 require "json"
 require "pathname"
 require "fileutils"
-require "cgi"
+require "cgi/escape"
 require "etc"
 require "ripper"
 require "stringio"
@@ -116,7 +116,7 @@ module Glaze
   end
 
   class Definition
-    attr_reader :name, :params, :fragment_block, :helper_blocks, :function_blocks, :source
+    attr_reader :name, :fragment_block, :helper_blocks, :function_blocks, :source
 
     def initialize(name)
       @name = name.to_sym

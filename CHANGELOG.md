@@ -6,6 +6,7 @@
 - Compile a fragment without block parameters, as in `fragment { vec3(1.0, 0.0, 0.0) }`, which failed with a stack trace.
 - Name the default and the way out when it is outside of `range:`, as for `float :speed, range: 1.0..4.0`, which starts at 0.0.
 - Save shaders that a script defines itself with `Glaze.capture`. It failed with an error about `/` or `vec3`, unless the shader came from `Glaze.load_file`.
+- Load without warnings when Ruby runs with `-w`, as `rake test` does.
 
 ## 0.2.0 - 2026-12-24
 

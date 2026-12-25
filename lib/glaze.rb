@@ -954,16 +954,12 @@ module Glaze
 
   # A shader with feedback depends on the frames before the captured one, which are rendered first.
   def capture(definition, path, time: 0.0, params: {}, size: [640, 360])
-    image = if definition.instance_variable_get(:@file)
-      runner = Runners::CPU.new(definition)
-      frame = definition.feedback? ? (time * FEEDBACK_FPS).floor : 0
-      frame.times do |index|
-        runner.render(width: size[0], height: size[1], time: index.fdiv(FEEDBACK_FPS), frame: index, params: params)
-      end
-      runner.render(width: size[0], height: size[1], time: time, frame: frame, params: params)
-    else
-      render(definition, width: size[0], height: size[1], time: time, params: params)
+    runner = Runners::CPU.new(definition)
+    frame = definition.feedback? ? (time * FEEDBACK_FPS).floor : 0
+    frame.times do |index|
+      runner.render(width: size[0], height: size[1], time: index.fdiv(FEEDBACK_FPS), frame: index, params: params)
     end
+    image = runner.render(width: size[0], height: size[1], time: time, frame: frame, params: params)
     save_capture(image, definition, path, params: params)
   end
 

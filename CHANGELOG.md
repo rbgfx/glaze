@@ -5,6 +5,7 @@
 - Declare colors with `color :sky, default: "#203060"`, a `vec3` that the panel shows as sliders and exported pages show as a color picker. `--set sky=#ff8800` and `--sweep sky=#000000..#ffffff` accept hex codes too.
 - Compile a fragment without block parameters, as in `fragment { vec3(1.0, 0.0, 0.0) }`, which failed with a stack trace.
 - Name the default and the way out when it is outside of `range:`, as for `float :speed, range: 1.0..4.0`, which starts at 0.0.
+- Save shaders that a script defines itself with `Glaze.capture`. It failed with an error about `/` or `vec3`, unless the shader came from `Glaze.load_file`.
 
 ## 0.2.0 - 2026-12-24
 

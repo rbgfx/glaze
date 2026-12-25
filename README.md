@@ -122,6 +122,10 @@ Glaze.capture(definition, "fast.png", time: 1.5, params: { speed: 2.5 })
 Glaze.export_webgpu(definition, "plasma.html", params: { speed: 2.5 })
 ~~~
 
+`Glaze.shader` returns such a definition too, so a script can define a shader and save it. With
+an rlsl version newer than 1.1.0 this also works in IRB. In IRB and in Jupyter notebooks, an
+[Inlay](https://github.com/rbgfx/inlay) version newer than 0.3.0 shows the shader as an image.
+
 ## Shader files
 
 A shader file contains one <code>Glaze.shader</code> definition:

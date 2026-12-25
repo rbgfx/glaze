@@ -37,6 +37,20 @@ RSpec.describe Glaze do
     expect(Glaze::VERSION).not_to be nil
   end
 
+  it "captures a shader that the program itself defines" do
+    definition = Glaze.shader(:inline) do
+      fragment { |position, resolution, _u| vec3(position / resolution, 1.0) }
+    end
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "inline.png")
+      Glaze.capture(definition, path, size: [2, 2])
+
+      expect(Tessel.read(path)[1, 0]).to eq([127, 127, 255, 255])
+    end
+  ensure
+    Glaze.definitions.clear
+  end
+
   it "names a missing shader file" do
     expect(glaze("shot", "missing.rb")[1]).to eq("glaze: missing.rb: No such file or directory - missing.rb\n")
   end

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.4.0 - 2026-12-25
 
 - Smooth the edges of shapes with `--antialias` in `glaze shot` and `glaze record`, and with `antialias: true` in `Glaze.capture`.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Draw in several steps with `buffer :name do ... end`, as with Buffer A to D of Shadertoy: for blurs, simulations, and games of life. The new `examples/life.rb` shows one.
+
 ## 0.4.0 - 2026-12-25
 
 - Smooth the edges of shapes with `--antialias` in `glaze shot` and `glaze record`, and with `antialias: true` in `Glaze.capture`.

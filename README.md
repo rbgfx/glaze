@@ -231,6 +231,33 @@ end
 - Feedback works in WebGPU pages, in the Metal renderer with metaco 0.3.0 or newer, and in the CPU renderer with a version of rlsl newer than 1.0.1.
 - `glaze shot --time` first renders the frames before that time, at 60 frames per second.
 
+A buffer is an image that its block draws before the fragment, in the size of the frame. Use buffers for effects in several steps, such as a blur:
+
+~~~ruby
+Glaze.shader(:bloom) do
+  buffer :scene do |point, resolution, uniforms|
+    position = (point * 2.0 - resolution) / resolution.y
+    vec3(1.0, 0.6, 0.2) * smoothstep(0.02, 0.0, abs(length(position) - 0.5 - 0.1 * sin(uniforms.time)))
+  end
+
+  buffer :blurred do |point, resolution, uniforms|
+    sum = vec3(0.0)
+    17.times { |i| sum += texture(uniforms.scene, (point + 0.5 + vec2(float(i) - 8.0, 0.0)) / resolution).rgb }
+    sum / 17.0
+  end
+
+  fragment do |point, resolution, uniforms|
+    sum = vec3(0.0)
+    17.times { |i| sum += texture(uniforms.blurred, (point + 0.5 + vec2(0.0, float(i) - 8.0)) / resolution).rgb }
+    texture(uniforms.scene, (point + 0.5) / resolution).rgb + sum / 6.0
+  end
+end
+~~~
+
+- The buffers are drawn in the order of the file. A buffer reads the current image of the buffers before it, and the previous frame of itself and of those after it. [`examples/life.rb`](examples/life.rb) keeps the cells of a game of life this way.
+- As with feedback, colors are limited to 0.0 to 1.0 with 8 bits per channel, and everything is black at the start.
+- Buffers work in the CPU renderer, in WebGPU pages, and in the Metal renderer with rlsl 1.4.0 or newer.
+
 ## Coming from Shadertoy
 
 | Shadertoy | Glaze |
@@ -247,7 +274,7 @@ end
 | `iChannelResolution[0].xy` | `textureSize(uniforms.name)`, with rlsl 1.2.0 or newer |
 | A hand-written `hash` or `noise` | The same, or the built-in `noise(p)` with rlsl 1.2.0 or newer |
 | `texture(iChannel0, uv)` of the buffer itself | `texture(uniforms.previous, uv)` with `feedback :previous` in `params` |
-| Buffer A to D as separate passes | Not supported. `feedback` covers effects whose state is the visible image. |
+| Buffer A to D | `buffer :a do ... end`, and `texture(uniforms.a, uv)` to read it. Channels hold 0.0 to 1.0 with 8 bits, not floating-point numbers. |
 
 A ported ray marcher looks like this:
 

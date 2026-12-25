@@ -1041,6 +1041,119 @@ RSpec.describe Glaze do
     end
   end
 
+  describe "buffers" do
+    # The first buffer counts and reads the second one, which copies the first one.
+    let(:shader) do
+      <<~SHADER
+        Glaze.shader(:passes) do
+          buffer :count do |point, resolution, u|
+            vec3(texture(u.count, vec2(0.5)).r + 0.2, texture(u.copy, vec2(0.5)).r, 0.0)
+          end
+          buffer :copy do |point, resolution, u|
+            vec3(texture(u.count, vec2(0.5)).r)
+          end
+          fragment do |point, resolution, u|
+            vec3(texture(u.count, vec2(0.5)).rg, texture(u.copy, vec2(0.5)).r)
+          end
+        end
+      SHADER
+    end
+
+    around do |example|
+      Dir.mktmpdir { |directory| Dir.chdir(directory) { example.run } }
+    end
+
+    before do
+      require "rlsl"
+      File.write("passes.rb", shader)
+    end
+
+    def require_cpu_textures
+      skip "buffers need rlsl newer than 1.0.1" unless RLSL::UniformTypes.compiled_types.include?(:sampler2D)
+    end
+
+    it "draws them in order, and reads the previous frame of the ones that are not drawn yet" do
+      require_cpu_textures
+      runner = Glaze::Runners::CPU.new(Glaze.load_file("passes.rb"))
+      colors = [0.0, 1.0, 1.0, 2.0, 0.5].map { |time| runner.render(width: 1, height: 1, time: time)[0, 0].first(3) }
+
+      expect(colors).to eq([[51, 0, 51], [102, 51, 102], [102, 51, 102], [153, 102, 153], [51, 0, 51]])
+    end
+
+    it "renders earlier frames for a screenshot only when a buffer reads them" do
+      require_cpu_textures
+      Glaze.capture(Glaze.load_file("passes.rb"), "shot.png", time: 0.05, size: [1, 1])
+      expect(Tessel.read("shot.png")[0, 0].first(3)).to eq([204, 153, 204])
+
+      readme = File.read(File.expand_path("../README.md", __dir__))[/^~~~ruby\n(Glaze\.shader\(:bloom\).*?)^~~~/m, 1]
+      File.write("bloom.rb", readme)
+      bloom = Glaze.load_file("bloom.rb")
+      expect(bloom.history?).to be(false)
+      image = Glaze::Runners::CPU.new(bloom).render(width: 90, height: 90)
+      # The ring, its glow, and the middle.
+      expect([(15..30).map { |x| image[x, 45].first }.max, image[27, 45].first, image[45, 45].first]).to match([be > 150, be_between(20, 80), 0])
+    end
+
+    it "plays the game of life" do
+      require_cpu_textures
+      path = File.expand_path("../examples/life.rb", __dir__)
+      runner = Glaze::Runners::CPU.new(Glaze.load_file(path))
+      worlds = Array.new(4) do |frame|
+        image = runner.render(width: 24, height: 16, time: frame / 60.0, frame: frame, params: { size: 1 })
+        Array.new(16) { |y| Array.new(24) { |x| image[x, y][2] > 127 } }
+      end
+      worlds.each_cons(2) do |before, after|
+        expected = Array.new(16) do |y|
+          Array.new(24) do |x|
+            around = [-1, 0, 1].product([-1, 0, 1]).count { |dx, dy| before[(y + dy) % 16][(x + dx) % 24] }
+            around == 3 || (around == 4 && before[y][x])
+          end
+        end
+        expect(after).to eq(expected)
+      end
+      expect(worlds.last.flatten.uniq.length).to eq(2)
+    end
+
+    it "hides the passes before the visible one in the Metal renderer" do
+      metaco = stub_metaco
+      allow(metaco).to receive(:texture_create) { |_handle, _width, _height, bytes| bytes.dup }
+      allow(metaco).to receive(:texture_update) { |texture, bytes| texture.replace(bytes) }
+      allow(metaco).to receive(:texture_destroy)
+      allow(metaco).to receive(:read_pixels).and_return("AAAA".b, "BBBB".b)
+      allow(Glaze::Runners::Metal).to receive(:hidden_passes?).and_return(true)
+      definition = Glaze.load_file("passes.rb")
+      calls = []
+      shader = double("Metal shader", prepare: nil)
+      allow(shader).to receive(:render_metal) { |*, textures:, present: true| calls << [textures.transform_values(&:dup), present]; nil }
+      allow(definition).to receive(:rlsl_builder).and_return(double(build_metal_shader: shader))
+      runner = Glaze::Runners::Metal.new(definition, :handle)
+      runner.render(width: 1, height: 1)
+
+      black = "\0\0\0\xff".b
+      expect(calls).to eq([[{ count: black, copy: black }, false], [{ count: "AAAA", copy: black }, false], [{ count: "AAAA", copy: "BBBB" }, true]])
+      runner.close
+      expect(metaco).to have_received(:texture_destroy).twice
+
+      allow(Glaze::Runners::Metal).to receive(:hidden_passes?).and_return(false)
+      expect(Glaze::Runners::Metal.supports?(definition)).to be(false)
+      expect { Glaze::Runners::Metal.new(definition, :handle) }.to raise_error(Glaze::Error, "buffers in the Metal renderer require rlsl 1.4.0 or newer")
+    end
+
+    it "exports the shader of each buffer to WebGPU" do
+      Glaze.export_webgpu(Glaze.load_file("passes.rb"), "passes.html")
+      images = JSON.parse(File.read("passes.html")[/const images = (\[.*\]);$/, 1])
+
+      expect(images.map { |image| image["name"] }).to eq(%w[count copy])
+      expect(images.map { |image| image["buffer"] }).to all(include("@compute", "@binding(4) var copy"))
+    end
+
+    it "explains a missing block and a name that is taken" do
+      expect { Glaze.shader(:x) { buffer :a } }.to raise_error(ArgumentError, "buffer a has no block")
+      expect { Glaze.shader(:x) { buffer(:time) { 1 } } }.to raise_error(ArgumentError, /reserved: time/)
+      expect { Glaze.shader(:x) { params { float :a }; buffer(:a) { 1 } } }.to raise_error(ArgumentError, "duplicate uniform: a")
+    end
+  end
+
   it "generates an MSL input binding for the textured example" do
     definition = Glaze.load_file(File.expand_path("../examples/textured.rb", __dir__))
     expect(definition.rlsl_builder.build_metal_shader.msl_source).to include("[[texture(1)]]")

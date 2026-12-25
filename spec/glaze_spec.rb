@@ -37,6 +37,10 @@ RSpec.describe Glaze do
     expect(Glaze::VERSION).not_to be nil
   end
 
+  it "names a missing shader file" do
+    expect(glaze("shot", "missing.rb")[1]).to eq("glaze: missing.rb: No such file or directory - missing.rb\n")
+  end
+
   it "collects params and renders a fragment" do
     definition = Glaze.shader(:solid) do
       params { float :brightness, default: 0.5, range: 0.0..1.0 }

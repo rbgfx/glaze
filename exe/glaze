@@ -213,6 +213,6 @@ rescue Interrupt
   exit 130
 rescue ScriptError, StandardError => error
   raise if $DEBUG
-  warn "glaze: #{error.message}"
+  warn "glaze: #{error.message.sub(/ @ \w+(?= - )/, "")}"
   exit 1
 end

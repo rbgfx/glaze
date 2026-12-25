@@ -104,7 +104,7 @@ module Glaze
         raise TypeError, "uniform range endpoints must be numeric" unless range.begin.is_a?(Numeric) && range.end.is_a?(Numeric)
         raise ArgumentError, "uniform range must increase" unless range.begin < range.end
         raise ArgumentError, "uniform range must be finite" unless range.begin.to_f.finite? && range.end.to_f.finite?
-        raise ArgumentError, "uniform default is outside its range #{range}" unless range.cover?(default)
+        raise ArgumentError, "uniform default #{default} is outside its range #{range}; set default: to a value inside" unless range.cover?(default)
       end
       if step
         raise ArgumentError, "uniform step is only valid for numeric uniforms" unless %i[float int].include?(type)

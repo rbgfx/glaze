@@ -561,6 +561,7 @@ RSpec.describe Glaze do
 
   it "validates uniform declarations and honors exclusive ranges" do
     context = Glaze::ParamsContext.new
+    expect { context.float(:value, range: 1.0..4.0) }.to raise_error(ArgumentError, /default 0.0 is outside its range 1.0..4.0; set default:/)
     expect { context.float(:value, default: 2, range: 0.0...1.0) }.to raise_error(ArgumentError, /outside/)
     expect { context.int(:value, default: 1, step: 0.5) }.to raise_error(TypeError, /step/)
     expect { context.bool(:value, default: 1) }.to raise_error(TypeError, /default/)

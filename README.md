@@ -123,8 +123,8 @@ Glaze.export_webgpu(definition, "plasma.html", params: { speed: 2.5 })
 ~~~
 
 `Glaze.shader` returns such a definition too, so a script can define a shader and save it. With
-an rlsl version newer than 1.1.0 this also works in IRB. In IRB and in Jupyter notebooks, an
-[Inlay](https://github.com/rbgfx/inlay) version newer than 0.3.0 shows the shader as an image.
+rlsl 1.2.0 or newer this also works in IRB. In IRB and in Jupyter notebooks,
+[Inlay](https://github.com/rbgfx/inlay) 0.4.0 or newer shows the shader as an image.
 
 ## Shader files
 
@@ -238,8 +238,8 @@ end
 | `for (int i = 0; i < 80; i++)` | `80.times do \|i\|` |
 | `mat2(c, s, -s, c) * p` | The same, with rlsl 1.1.0 or newer |
 | `texture(iChannel0, uv)` of an image | `texture(uniforms.name, uv)` with `texture :name, file: "image.png"` in `params` |
-| `iChannelResolution[0].xy` | `textureSize(uniforms.name)`, with an rlsl version newer than 1.1.0 |
-| A hand-written `hash` or `noise` | The same, or the built-in `noise(p)` with an rlsl version newer than 1.1.0 |
+| `iChannelResolution[0].xy` | `textureSize(uniforms.name)`, with rlsl 1.2.0 or newer |
+| A hand-written `hash` or `noise` | The same, or the built-in `noise(p)` with rlsl 1.2.0 or newer |
 | `texture(iChannel0, uv)` of the buffer itself | `texture(uniforms.previous, uv)` with `feedback :previous` in `params` |
 | Buffer A to D as separate passes | Not supported. `feedback` covers effects whose state is the visible image. |
 

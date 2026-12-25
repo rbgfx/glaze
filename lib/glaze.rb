@@ -18,7 +18,7 @@ module Glaze
   FEEDBACK_FPS = 60
   TYPE_SIZES = { float: [4, 4], int: [4, 4], bool: [4, 4], vec2: [8, 8], vec3: [12, 16], vec4: [16, 16] }.freeze
 
-  Param = Struct.new(:name, :type, :default, :range, :step, :file, :color, keyword_init: true) do
+  Param = Struct.new(:name, :type, :default, :range, :step, :file, :color, :buffer, keyword_init: true) do
     def maximum
       return range.exclude_end? ? range.end.ceil - 1 : range.end.floor if type == :int
 
@@ -26,7 +26,7 @@ module Glaze
     end
 
     def feedback?
-      type == :sampler2D && file.nil?
+      type == :sampler2D && file.nil? && buffer.nil?
     end
   end
 
@@ -70,11 +70,11 @@ module Glaze
 
     private
 
-    def sampler(name, file)
+    def sampler(name, file, buffer = nil)
       name = name.to_sym
       raise ArgumentError, "uniform name is reserved: #{name}" if BUILT_INS.include?(name)
       raise ArgumentError, "duplicate uniform: #{name}" if @params.any? { |param| param.name == name }
-      @params << Param.new(name: name, type: :sampler2D, file: file)
+      @params << Param.new(name: name, type: :sampler2D, file: file, buffer: buffer)
     end
 
     def default_for(type, value)
@@ -143,6 +143,14 @@ module Glaze
       @source = block&.source_location
     end
 
+    # Declares an image that the block draws before the fragment. Every block can read it as a texture.
+    def buffer(name, mode = :ruby, &block)
+      check_mode(:buffer, mode)
+      raise ArgumentError, "buffer #{name} has no block" unless block
+
+      params { sampler(name, nil, block) }
+    end
+
     def helpers(mode = :ruby, &block)
       check_mode(:helpers, mode)
       @helper_blocks << block
@@ -155,6 +163,22 @@ module Glaze
     end
 
     def feedback? = @params.any?(&:feedback?)
+
+    def buffers = @params.select(&:buffer)
+
+    # Whether a frame depends on earlier ones. A buffer reads the previous frame of itself and of later buffers.
+    def history?
+      return true if feedback?
+      return false if buffers.empty?
+
+      extractor = RLSL::Prism::SourceExtractor.new
+      source = @helper_blocks.map { |block| extractor.extract_unit(block).body }.join("\n")
+      buffers.any? do |param|
+        source += "\n#{extractor.extract_unit(param.buffer).body}"
+        drawn = buffers.take_while { |other| other != param }
+        (buffers - drawn).any? { |other| source.match?(/\b#{other.name}\b/) }
+      end
+    end
 
     # Checks values against the declared types and ranges, and returns them keyed by symbol.
     def param_values(values)
@@ -184,7 +208,7 @@ module Glaze
       Pathname(File.expand_path(directory)).relative_path_from(Dir.pwd).to_s
     end
 
-    def rlsl_builder
+    def rlsl_builder(fragment = @fragment_block)
       require "rlsl"
       definition = self
       builder = RLSL::ShaderBuilder.new(@name)
@@ -207,8 +231,8 @@ module Glaze
       elsif @helper_blocks.any?
         builder.helpers(&@helper_blocks.first)
       end
-      raise Error, "shader #{@name} has no fragment" unless @fragment_block
-      builder.fragment(:ruby, &@fragment_block)
+      raise Error, "shader #{@name} has no fragment" unless fragment
+      builder.fragment(:ruby, &fragment)
       builder
     end
 
@@ -273,7 +297,7 @@ module Glaze
       end
     end
 
-    # Holds what the feedback params of a runner read.
+    # Holds what the feedback params and the buffers of a runner read, by the name of the buffer. The visible frame is :frame.
     module Feedback
       BLACK = Tessel::Image.new(1, 1, fill: [0, 0, 0, 255])
       private_constant :BLACK
@@ -282,21 +306,31 @@ module Glaze
 
       # Rendering the same time again, as a paused window does, reads the same frame again.
       # Going back in time starts over.
-      def previous_frame(time)
-        @previous = @latest.nil? || time < @time ? BLACK : @latest unless time == @time
+      def previous_frames(time)
+        @previous = @latest.nil? || time < @time ? Hash.new(BLACK) : @latest unless time == @time
         @time = time
         @previous
       end
 
       # Texture rows start at v = 0, which is the bottom of the frame.
-      def keep_frame(image)
+      def flip(image)
         row = image.width * 4
         bytes = (image.height - 1).downto(0).map { |y| image.bytes.byteslice(y * row, row) }.join
-        @latest = Tessel::Image.from_rgba(image.width, image.height, bytes)
+        Tessel::Image.from_rgba(image.width, image.height, bytes)
       end
 
-      def bind_feedback(texture)
-        @definition.params.select(&:feedback?).to_h { |param| [param.name, texture] }
+      # Draws the buffers and then the frame. The block draws one of them with the given images.
+      def draw_passes(time)
+        frames = previous_frames(time).dup
+        previous = frames[:frame]
+        [*@definition.buffers.map(&:name), :frame].each do |name|
+          images = @definition.params.select { |param| param.feedback? || param.buffer }.to_h do |param|
+            [param.name, param.feedback? ? previous : frames[param.name]]
+          end
+          image = yield name, images
+          frames[name] = flip(image) if image
+        end
+        @latest = frames
       end
     end
 
@@ -320,23 +354,33 @@ module Glaze
         end
         @definition = definition
         @textures = definition.texture_images
-        @shader = rgba_builder(definition, antialias).compile_and_load
+        @shader = rgba_builder(definition, definition.rlsl_builder, antialias, definition.feedback?).compile_and_load
+        @buffer_shaders = definition.buffers.to_h do |param|
+          [param.name, rgba_builder(definition, definition.rlsl_builder(param.buffer), false, true).compile_and_load]
+        end
       end
 
       def render(width:, height:, time: 0.0, frame: 0, mouse: [0.0, 0.0, 0.0, 0.0], params: {})
-        buffer = "\0".b * (width * height * 4)
         uniforms = @definition.params.to_h { |param| [param.name, params.fetch(param.name, param.default)] }
-        textures = @definition.feedback? ? @textures.merge(bind_feedback(previous_frame(time))) : @textures
-        @shader.render(buffer, width, height, uniforms.merge(time: time, frame: frame, mouse: mouse, **textures))
-        Tessel::Image.from_rgba(width, height, buffer).tap { |image| keep_frame(image) if @definition.feedback? }
+        uniforms = uniforms.merge(time: time, frame: frame, mouse: mouse, **@textures)
+        visible = nil
+        draw_passes(time) do |name, images|
+          buffer = "\0".b * (width * height * 4)
+          (name == :frame ? @shader : @buffer_shaders[name]).render(buffer, width, height, uniforms.merge(images))
+          image = Tessel::Image.from_rgba(width, height, buffer)
+          next image unless name == :frame
+
+          visible = image
+          image if @definition.feedback?
+        end
+        visible
       end
 
       private
 
       # rlsl's C renderer writes BGRA, while Tessel and RBGL use RGBA.
       # Swapping red and blue in the shader is much cheaper than converting each frame.
-      def rgba_builder(definition, antialias)
-        source = definition.rlsl_builder
+      def rgba_builder(definition, source, antialias, reread)
         fragment = source.transpile_fragment(:c)
         helpers = source.transpile_helpers(:c)
         builder = RLSL::ShaderBuilder.new(definition.name)
@@ -344,8 +388,8 @@ module Glaze
         builder.helpers(:c) do
           "#{helpers}\nstatic inline vec3 glaze_fragment(vec2 frag_coord, vec2 resolution, Uniforms u) {\n#{fragment}\n}\n"
         end
-        # rlsl drops the fraction of a color level, which would darken feedback in each frame. GPUs round it.
-        rounding = definition.feedback? ? " + 0.5f / 255.0f" : ""
+        # rlsl drops the fraction of a color level, which would darken what is read again in each frame. GPUs round it.
+        rounding = reread ? " + 0.5f / 255.0f" : ""
         builder.fragment(:c) do
           "#{antialias ? mixed_color : "vec3 color = glaze_fragment(frag_coord, resolution, u);\n"}" \
             "return vec3_new(color.z#{rounding}, color.y#{rounding}, color.x#{rounding});"
@@ -370,20 +414,32 @@ module Glaze
 
       # metaco has textures since version 0.3.0.
       def self.supports?(definition)
+        return false if definition.buffers.any? && !hidden_passes?
+
         definition.params.none? { |param| param.type == :sampler2D } || Metaco.respond_to?(:texture_create)
       end
 
+      # Older versions of rlsl show each buffer in the window for a moment.
+      def self.hidden_passes?
+        require "rlsl"
+        RLSL::MSL::Shader.instance_method(:render_metal).parameters.include?(%i[key present])
+      end
+
       def initialize(definition, handle)
+        raise Error, "buffers in the Metal renderer require rlsl 1.4.0 or newer" if definition.buffers.any? && !self.class.hidden_passes?
         raise Error, "texture and feedback params require metaco 0.3.0 or newer" unless self.class.supports?(definition)
         @definition = definition
         @handle = handle
         @textures = {}
+        @uploaded = {}
         begin
           definition.texture_images.each do |name, image|
             @textures[name] = Metaco.texture_create(handle, image.width, image.height, image.bytes)
           end
           @shader = definition.rlsl_builder.build_metal_shader
           @shader.prepare(handle)
+          @buffer_shaders = definition.buffers.to_h { |param| [param.name, definition.rlsl_builder(param.buffer).build_metal_shader] }
+          @buffer_shaders.each_value { |shader| shader.prepare(handle) }
         rescue Exception
           close
           raise
@@ -392,9 +448,19 @@ module Glaze
 
       def render(width:, height:, time: 0.0, frame: 0, mouse: [0.0, 0.0, 0.0, 0.0], params: {})
         uniforms = @definition.params.reject { |param| param.type == :sampler2D }.to_h { |param| [param.name, params.fetch(param.name, param.default)] }
-        textures = @definition.feedback? ? @textures.merge(bind_feedback(upload(previous_frame(time)))) : @textures
-        @shader.render_metal(@handle, width, height, uniforms.merge(time: time, frame: frame, mouse: mouse), textures: textures)
-          .tap { keep_frame(read_image(width, height)) if @definition.feedback? }
+        uniforms = uniforms.merge(time: time, frame: frame, mouse: mouse)
+        result = nil
+        draw_passes(time) do |name, images|
+          textures = @textures.merge(images.to_h { |param, image| [param, upload(param, image)] })
+          if name == :frame
+            result = @shader.render_metal(@handle, width, height, uniforms, textures: textures)
+            read_image(width, height) if @definition.feedback?
+          else
+            @buffer_shaders[name].render_metal(@handle, width, height, uniforms, textures: textures, present: false)
+            read_image(width, height)
+          end
+        end
+        result
       end
 
       def read_image(width, height)
@@ -402,25 +468,25 @@ module Glaze
       end
 
       def close
-        [*@textures.values, *@feedback].each { |texture| Metaco.texture_destroy(texture) }
+        [*@textures.values, *@uploaded.values.map(&:last)].each { |texture| Metaco.texture_destroy(texture) }
         @textures.clear
-        @feedback = @uploaded = nil
+        @uploaded.clear
       end
 
       private
 
-      def upload(image)
-        return @feedback if image.equal?(@uploaded)
+      def upload(name, image)
+        current, texture = @uploaded[name]
+        return texture if image.equal?(current)
 
-        if @uploaded && [image.width, image.height] == [@uploaded.width, @uploaded.height]
-          Metaco.texture_update(@feedback, image.bytes)
+        if current && [image.width, image.height] == [current.width, current.height]
+          Metaco.texture_update(texture, image.bytes)
         else
-          Metaco.texture_destroy(@feedback) if @feedback
-          @feedback = nil
-          @feedback = Metaco.texture_create(@handle, image.width, image.height, image.bytes)
+          Metaco.texture_destroy(@uploaded.delete(name).last) if texture
+          texture = Metaco.texture_create(@handle, image.width, image.height, image.bytes)
         end
-        @uploaded = image
-        @feedback
+        @uploaded[name] = [image, texture]
+        texture
       end
     end
 
@@ -857,6 +923,7 @@ module Glaze
         files = definition.texture_images
         images = definition.params.select { |param| param.type == :sampler2D }.map do |param|
           next { name: param.name, feedback: true } if param.feedback?
+          next { name: param.name, buffer: definition.rlsl_builder(param.buffer).build_wgsl_shader } if param.buffer
 
           { name: param.name, data: "data:image/png;base64,#{[Tessel::PNG.encode(files[param.name])].pack('m0')}" }
         end
@@ -968,10 +1035,10 @@ module Glaze
     Runners::Window.new(path, **options).run
   end
 
-  # A shader with feedback depends on the frames before the captured one, which are rendered first.
+  # A shader with feedback or buffers can depend on the frames before the captured one, which are rendered first.
   def capture(definition, path, time: 0.0, params: {}, size: [640, 360], antialias: false)
     runner = Runners::CPU.new(definition, antialias: antialias)
-    frame = definition.feedback? ? (time * FEEDBACK_FPS).floor : 0
+    frame = definition.history? ? (time * FEEDBACK_FPS).floor : 0
     frame.times do |index|
       runner.render(width: size[0], height: size[1], time: index.fdiv(FEEDBACK_FPS), frame: index, params: params)
     end

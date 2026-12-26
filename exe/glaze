@@ -126,7 +126,7 @@ begin
     OptionParser.new do |opts|
       opts.banner = "Usage: glaze record FILE [options]"
       opts.on("--antialias", "Smooth the edges of shapes") { antialias = true }
-      opts.on("-o PATH", "Output directory (default frames), or the --gif or --apng file") { |value| destination = value }
+      opts.on("-o PATH", "Output directory (default frames), or a .gif or .apng file") { |value| destination = value }
       opts.on("--fps N", Integer, "Frames per second (default 30)") { |value| fps = value }
       opts.on("--seconds N", Float, "Duration (default 1)") { |value| seconds = value }
       opts.on("--size SIZE", "Image size (default 640x360)", &set_size)
@@ -147,6 +147,7 @@ begin
       end
     end.parse!(ARGV)
     raise ArgumentError, "fps and seconds must be positive" unless fps.positive? && seconds.positive?
+    record_format ||= { ".gif" => :gif, ".apng" => :apng }[File.extname(destination).downcase]
     path = shader_path.call
     definition = Glaze.load_file(path)
     params = definition.param_values(params)

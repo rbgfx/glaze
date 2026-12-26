@@ -59,14 +59,14 @@ Run the included examples:
 glaze run examples/plasma.rb
 glaze shot examples/plasma.rb --time 1.5 --size 640x360 -o shot.png
 glaze record examples/plasma.rb --seconds 2 --fps 30 -o frames
-glaze record examples/plasma.rb --seconds 2 --fps 30 --gif -o plasma.gif
-glaze record examples/plasma.rb --seconds 2 --fps 30 --apng -o plasma.apng
+glaze record examples/plasma.rb --seconds 2 --fps 30 -o plasma.gif
+glaze record examples/plasma.rb --seconds 2 --fps 30 -o plasma.apng
 glaze export examples/plasma.rb plasma.html
 ~~~
 
 `glaze new NAME` creates a starting point in `shaders/NAME.rb`, and `glaze COMMAND --help` lists the options of a command.
 
-`glaze record` writes PNG frames by default. The `--gif` and `--apng` options stream an animation through the optional Flipbook gem; with either option, `-o` names the output file.
+`glaze record` writes PNG frames by default. With a file name that ends in `.gif` or `.apng`, it streams an animation through the optional Flipbook gem. The `--gif` and `--apng` options do the same without a file name, or for an animated `.png` file.
 
 `--antialias` smooths the edges of shapes in `glaze shot` and `glaze record`. It mixes four colors for each pixel, so drawing takes up to four times as long, but writing the file usually takes most of the time. From Ruby, pass `antialias: true` to `Glaze.capture`. It does not work with `feedback` params, because it would blur the previous frame:
 
@@ -117,7 +117,7 @@ glaze export examples/plasma.rb plasma.html --set speed=2.5
 Let a parameter change during a recording with `--sweep`. It moves evenly from the first value to the last one, also through values between them, so `0..4..0` ends where it starts:
 
 ~~~sh
-glaze record examples/plasma.rb --seconds 4 --sweep speed=0..4..0 --gif -o sweep.gif
+glaze record examples/plasma.rb --seconds 4 --sweep speed=0..4..0 -o sweep.gif
 ~~~
 
 From Ruby, pass `params:`:

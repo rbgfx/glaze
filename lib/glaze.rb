@@ -191,7 +191,7 @@ module Glaze
         ParamsContext.new.public_send(declared.type, declared.name, default: value, range: declared.range)
         [declared.name, value]
       rescue TypeError, ArgumentError => e
-        raise e.class, "#{name}: #{e.message.sub("default", "value")}"
+        raise e.class, "#{name}: #{e.message.sub("default", "value").sub(/; set default: .*/, "")}"
       end
     end
 

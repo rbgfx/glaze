@@ -286,13 +286,13 @@ RSpec.describe Glaze do
     root = File.expand_path("..", __dir__)
     shader = File.join(root, "examples", "gradient.rb")
     Dir.mktmpdir do |directory|
-      { "--gif" => "record.gif", "--apng" => "record.apng" }.each do |flag, name|
+      [["--gif", "record.gif"], ["--apng", "record.apng"], ["--apng", "record.png"], [nil, "named.GIF"], [nil, "named.apng"]].each do |flag, name|
         output = File.join(directory, name)
         stdout, stderr, status = Open3.capture3(ENV.to_h, RbConfig.ruby, "-Ilib", "exe/glaze", "record", shader,
-                                               flag, "--seconds", "0.2", "--fps", "10", "--size", "4x3", "-o", output, chdir: root)
+                                               *flag, "--seconds", "0.2", "--fps", "10", "--size", "4x3", "-o", output, chdir: root)
         expect(status.success?).to be(true), stderr
         expect(stdout).to eq("#{output}\n")
-        if flag == "--gif"
+        if name.downcase.end_with?(".gif")
           expect(Flipbook.read(output).length).to eq(2)
         else
           expect(File.binread(output)).to include("acTL")
@@ -342,12 +342,14 @@ RSpec.describe Glaze do
     it "reports mistakes on one line that names the file and line" do
       File.write("unknown.rb", "Glaze.shader(:unknown) do\n  fragment do |p, _r, _u|\n    wiggle(p)\n  end\nend\n")
       File.write("ruby_error.rb", "Glaze.shader(:ruby_error) do\n  frogment { 1 }\nend\n")
+      File.write("ranged.rb", "Glaze.shader(:ranged) do\n  params { float :speed, default: 1.0, range: 0.0..4.0 }\n  fragment { |_p, _r, u| vec3(u.speed) }\nend\n")
       File.write("undeclared.rb", "Glaze.shader(:undeclared) do\n  functions { define :wave }\n  fragment { |_p, _r, _u| vec3(1.0) }\nend\n")
       {
         ["shot"] => "shader file is required",
         ["export"] => "shader file is required",
         ["shot", "missing.rb"] => "missing.rb: No such file",
         ["shot", "unknown.rb", "--size", "640"] => "--size expected WIDTHxHEIGHT",
+        ["shot", "ranged.rb", "--set", "speed=9"] => "speed: uniform value 9 is outside its range 0.0..4.0\n",
         ["record", "unknown.rb", "--size", "0x10"] => "--size expected WIDTHxHEIGHT",
         ["shot", "unknown.rb", "--bogus"] => "invalid option: --bogus",
         ["shot", "unknown.rb"] => /Unknown shader function wiggle at .*unknown\.rb:3:\d+$/,

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- `glaze record -o plasma.gif` writes a GIF, and `-o plasma.apng` an APNG, also without `--gif` or `--apng`. Until now, it made a folder with that name.
 - Name the valid values when an option has an unknown one.
 
 ## 0.6.0 - 2026-12-26

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.7.0 - 2026-12-26
 
 - `glaze record -o plasma.gif` writes a GIF, and `-o plasma.apng` an APNG, also without `--gif` or `--apng`. Until now, it made a folder with that name.
 - Save images of shaders with comments such as `# 色` where no locale is set, as in cron jobs and containers. `glaze shot` stopped with an error.

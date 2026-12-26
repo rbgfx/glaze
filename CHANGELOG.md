@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 - 2026-12-26
 
 - `glaze run` loads a texture again when its file is saved.
 - Turn photos upright when they are used as a texture. Photos from a phone lay on their side.

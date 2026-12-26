@@ -47,7 +47,11 @@ set_param = lambda do |assignment|
 end
 
 shader_path = lambda do
-  ARGV.shift || raise(ArgumentError, "shader file is required")
+  path = ARGV.shift || raise(ArgumentError, "shader file is required")
+  # Other arguments are left to the shader file, which can read ARGV.
+  image = ARGV.grep(/\.(png|jpe?g|gif|apng)\z/i).first
+  raise ArgumentError, "unexpected argument: #{image}; name the output with -o" if image
+  path
 end
 
 show_progress = lambda do |frame, frame_count|

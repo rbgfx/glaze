@@ -79,6 +79,10 @@ RSpec.describe Glaze do
     end
   end
 
+  it "points to -o when only a name is given" do
+    expect(glaze("shot", "a.rb", "a.png")[1]).to eq("glaze: unexpected argument: a.png; name the output with -o\n")
+  end
+
   it "names a missing shader file" do
     expect(glaze("shot", "missing.rb")[1]).to eq("glaze: missing.rb: No such file or directory - missing.rb\n")
   end

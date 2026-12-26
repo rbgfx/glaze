@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Point to `-o` in `glaze shot shader.rb image.png`. The name was ignored.
 - End without blank lines when Ctrl-C stops `glaze record` while it writes a GIF.
 
 ## 0.7.0 - 2026-12-26

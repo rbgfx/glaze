@@ -1196,6 +1196,17 @@ RSpec.describe Glaze do
     end
   end
 
+  it "saves an image of a shader with comments in any script without a locale" do
+    Dir.mktmpdir do |directory|
+      File.write(File.join(directory, "影.rb"), "require \"glaze\"\n# 色を決める\nGlaze.shader(:shade) { fragment { |c, r, u| vec3(0.5, 0.5, 0.5) } }\n")
+      command = [RbConfig.ruby, *$LOAD_PATH.map { |path| "-I#{path}" }, File.expand_path("../exe/glaze", __dir__), "shot", "影.rb", "--size", "2x2", "-o", "絵.png"]
+      output, status = Open3.capture2e({ "LC_ALL" => "C" }, *command, chdir: directory)
+
+      expect(status).to be_success, output
+      expect(Tessel.read(File.join(directory, "絵.png")).metadata["glaze:source"]).to include("# 色を決める")
+    end
+  end
+
   it "generates an MSL input binding for the textured example" do
     definition = Glaze.load_file(File.expand_path("../examples/textured.rb", __dir__))
     expect(definition.rlsl_builder.build_metal_shader.msl_source).to include("[[texture(1)]]")

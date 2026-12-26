@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- `glaze run` loads a texture again when its file is saved.
+
 ## 0.5.0 - 2026-12-25
 
 - Draw in several steps with `buffer :name do ... end`, as with Buffer A to D of Shadertoy: for blurs, simulations, and games of life. The new `examples/life.rb` shows one.

@@ -725,6 +725,28 @@ RSpec.describe Glaze do
     end
   end
 
+  it "loads a texture again when its file is saved, and keeps the last good one" do
+    skip "texture params need rlsl newer than 1.0.1" unless RLSL::UniformTypes.compiled_types.include?(:sampler2D)
+
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "textured.rb")
+      File.write(path, "Glaze.shader(:textured) { params { texture :paper, file: 'paper.png' }; fragment { |p, r, u| texture(u.paper, p / r).rgb } }\n")
+      paper = File.join(directory, "paper.png")
+      time = Time.now - 100
+      save = lambda do |&write|
+        write.call
+        File.utime(time += 1, time, paper)
+      end
+      paint = ->(color) { -> { save.call { Tessel::Image.new(1, 1, fill: color).write(paper) } } }
+      paint.call("#ff0000").call
+
+      frames = nil
+      expect { frames = run_session(path, [{ type: :key_press, key: :h }], paint.call("#00ff00"), -> { save.call { File.write(paper, "half") } }, [], paint.call("#0000ff"), []) }
+        .to output(/\Areloaded .*\nreload failed: unknown image format\nreloaded .*\n\z/).to_stderr
+      expect(frames.map { |bytes| bytes.unpack1("H6") }).to eq(%w[ff0000 00ff00 00ff00 00ff00 0000ff 0000ff])
+    end
+  end
+
   it "keeps rendering the last good shader when a reload cannot require a library" do
     source = "Glaze.shader(:solid) do\n  fragment { |_p, _r, _u| vec3(0.2, 0.4, 0.6) }\nend\n"
     Dir.mktmpdir do |directory|

@@ -197,7 +197,8 @@ module Glaze
 
     # Reads the images of the texture params, whose paths are relative to the shader file.
     def texture_images
-      texture_files.transform_values { |file| Tessel.read(file) }
+      # Phones store many photos sideways.
+      texture_files.transform_values { |file| Tessel.read(file).then { |image| image.respond_to?(:upright) ? image.upright : image } }
     end
 
     def texture_files

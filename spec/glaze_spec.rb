@@ -725,6 +725,24 @@ RSpec.describe Glaze do
     end
   end
 
+  it "loads a photo upright as a texture" do
+    skip "needs Tessel 0.4" unless Tessel::Image.method_defined?(:upright)
+
+    Dir.mktmpdir do |directory|
+      # A red and a blue pixel side by side, which the Exif data turns by 90 degrees.
+      png = Tessel::PNG.encode(Tessel::Image.from_rgba(2, 1, [255, 0, 0, 255, 0, 0, 255, 255].pack("C*")))
+      exif = "MM\0*".b + [8, 1, 0x112, 3, 1, 6, 0].pack("NnnnNnn")
+      chunk = [exif.bytesize].pack("N") + "eXIf" + exif + [Zlib.crc32("eXIf".b + exif)].pack("N")
+      path = File.join(directory, "photo.png")
+      File.binwrite(path, png.byteslice(0, 33) + chunk + png.byteslice(33..))
+      shader = File.join(directory, "photo.rb")
+      File.write(shader, "Glaze.shader(:photo) { params { texture :photo, file: 'photo.png' }; fragment { |p, r, u| vec3(0.0) } }\n")
+
+      photo = Glaze.load_file(shader).texture_images.values.first
+      expect([photo.width, photo.height, photo[0, 0]]).to eq([1, 2, [255, 0, 0, 255]])
+    end
+  end
+
   it "loads a texture again when its file is saved, and keeps the last good one" do
     skip "texture params need rlsl newer than 1.0.1" unless RLSL::UniformTypes.compiled_types.include?(:sampler2D)
 

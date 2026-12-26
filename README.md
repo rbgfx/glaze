@@ -66,6 +66,8 @@ glaze export examples/plasma.rb plasma.html
 
 `glaze new NAME` creates a starting point in `shaders/NAME.rb`, and `glaze COMMAND --help` lists the options of a command.
 
+`glaze shot examples/plasma.rb -o - | termvas view -` shows the image in the terminal with [Termvas](https://github.com/rbgfx/termvas). `-o -` writes a PNG to the standard output.
+
 `glaze record` writes PNG frames by default. With a file name that ends in `.gif` or `.apng`, it streams an animation through the optional Flipbook gem. The `--gif` and `--apng` options do the same without a file name, or for an animated `.png` file.
 
 `--antialias` smooths the edges of shapes in `glaze shot` and `glaze record`. It mixes four colors for each pixel, so drawing takes up to four times as long, but writing the file usually takes most of the time. From Ruby, pass `antialias: true` to `Glaze.capture`. It does not work with `feedback` params, because it would blur the previous frame:

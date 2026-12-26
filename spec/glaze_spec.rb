@@ -37,6 +37,17 @@ RSpec.describe Glaze do
     expect(Glaze::VERSION).not_to be nil
   end
 
+  it "writes a shot to the standard output" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "red.rb")
+      File.write(path, "Glaze.shader(:red) { fragment { |_p, _res, _u| vec3(1.0, 0.0, 0.0) } }\n")
+      stdout, stderr, status = Dir.chdir(directory) { glaze("shot", path, "--size", "3x2", "-o", "-") }
+      expect(status).to be_success, stderr
+      image = Tessel::PNG.decode(stdout.b)
+      expect([image.width, image.height, image[0, 0], Dir.children(directory)]).to eq([3, 2, [255, 0, 0, 255], ["red.rb"]])
+    end
+  end
+
   it "captures a shader that the program itself defines" do
     definition = Glaze.shader(:inline) do
       fragment { |position, resolution, _u| vec3(position / resolution, 1.0) }

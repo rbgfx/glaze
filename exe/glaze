@@ -116,14 +116,23 @@ begin
     OptionParser.new do |opts|
       opts.banner = "Usage: glaze shot FILE [options]"
       opts.on("--antialias", "Smooth the edges of shapes") { antialias = true }
-      opts.on("-o PATH", "Output file (default shot.png)") { |value| output = value }
+      opts.on("-o PATH", "Output file (default shot.png), or - for a PNG on the standard output") { |value| output = value }
       opts.on("--time SECONDS", Float, "Shader time (default 0)") { |value| time = value }
       opts.on("--size SIZE", "Image size (default 640x360)", &set_size)
       opts.on("--set NAME=VALUE", "Set a parameter", &set_param)
     end.parse!(ARGV)
     definition = Glaze.load_file(shader_path.call)
-    Glaze.capture(definition, output, time: time, size: size, params: definition.param_values(params), antialias: antialias)
-    puts output
+    capture = ->(target) { Glaze.capture(definition, target, time: time, size: size, params: definition.param_values(params), antialias: antialias) }
+    if output == "-"
+      require "tmpdir"
+      Dir.mktmpdir do |directory|
+        capture.call(File.join(directory, "shot.png"))
+        $stdout.binmode.write(File.binread(File.join(directory, "shot.png")))
+      end
+    else
+      capture.call(output)
+      puts output
+    end
   when "record"
     # Encoding a GIF is mostly Ruby code, which YJIT runs in about half the time. Ruby 3.3 can turn it on here.
     RubyVM::YJIT.enable if defined?(RubyVM::YJIT) && RubyVM::YJIT.respond_to?(:enable)

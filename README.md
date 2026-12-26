@@ -17,11 +17,11 @@ Glaze loads shader definitions written in Ruby, compiles them through RLSL, and 
 
 ## Features
 
-- Live reload for shader files without losing the current frame on a bad edit.
+- Live reload for shader files and their textures without losing the current frame on a bad edit.
 - CPU rendering for portable and headless workflows.
 - Metal rendering and GPU pixel capture on supported macOS hosts.
 - PNG screenshots, frame sequences, and standalone WebGPU HTML export.
-- Textures from PNG files, and feedback from the previous frame.
+- Textures from PNG and JPEG files, and feedback from the previous frame.
 - Typed parameters with defaults, ranges, steps, and an optional Twiddle panel.
 - Built-in uniforms for time, frame, mouse, resolution, and fragment position.
 
@@ -195,7 +195,7 @@ Glaze.shader(:dusk) do
 end
 ~~~
 
-A texture parameter names a PNG file relative to the shader file:
+A texture parameter names a PNG or JPEG file relative to the shader file:
 
 ~~~ruby
 Glaze.shader(:textured) do

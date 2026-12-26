@@ -197,9 +197,11 @@ module Glaze
 
     # Reads the images of the texture params, whose paths are relative to the shader file.
     def texture_images
-      @params.select(&:file).to_h do |param|
-        [param.name, Tessel.read(File.expand_path(param.file, texture_directory))]
-      end
+      texture_files.transform_values { |file| Tessel.read(file) }
+    end
+
+    def texture_files
+      @params.select(&:file).to_h { |param| [param.name, File.expand_path(param.file, texture_directory)] }
     end
 
     # Relative to the current directory, so that a shared screenshot does not reveal where the user keeps files.
@@ -514,6 +516,7 @@ module Glaze
         watcher.changed?
         loaded = Loader.new.load(@path, directory: @directory)
         raise loaded.error unless loaded.ok?
+        textures = loaded.definition.texture_files.values
         params = ParamState.new(loaded.definition, loaded.definition.param_values(@params))
         options = @backend == :file ? { format: :ppm, output_dir: @output_dir, max_frames: @frames || 1 } : {}
         window = RBGL::GUI::Window.new(width: @width, height: @height, title: "glaze: #{loaded.definition.name}", backend: @backend, **options)
@@ -552,10 +555,11 @@ module Glaze
               input = InputState.new(width: @width, height: @height)
             end
           end
-          if watcher.changed?
+          if watcher.changed?(textures)
             candidate = Loader.new.load(@path, directory: @directory)
             begin
               raise candidate.error unless candidate.ok?
+              textures = candidate.definition.texture_files.values
               next_runner = renderer == Metal ? Metal.new(candidate.definition, window.native_handle) : CPU.new(candidate.definition)
               previous_runner = runner
               runner = next_runner
@@ -757,9 +761,20 @@ module Glaze
       @path = path
       @source = nil
       @signature = nil
+      @textures = {}
     end
 
-    def changed?
+    # The textures of the shader count too. A new one does not, because it came with a change of the source.
+    def changed?(textures = [])
+      times = textures.to_h { |file| [file, File.exist?(file) && File.mtime(file)] }
+      saved = times.any? { |file, time| @textures.fetch(file, time) != time }
+      @textures = times
+      source_changed? || saved
+    end
+
+    private
+
+    def source_changed?
       source = File.read(@path)
       # Many editors empty a file before they write it.
       return false if source.empty? || source == @source
@@ -772,8 +787,6 @@ module Glaze
     rescue Errno::ENOENT
       false
     end
-
-    private
 
     # The parse tree without token positions ignores comments and layout, but not line breaks that end a statement.
     def normalized_signature(source)

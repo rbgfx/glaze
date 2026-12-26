@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Name the valid values when an option has an unknown one.
+
 ## 0.6.0 - 2026-12-26
 
 - `glaze run` loads a texture again when its file is saved.

@@ -892,7 +892,7 @@ module Glaze
         return stream if stream
 
         begin
-          trap(:INT, "DEFAULT")
+          trap(:INT, "SYSTEM_DEFAULT")
           $stdout.binmode.write(yield)
           $stdout.flush
         rescue Exception => e

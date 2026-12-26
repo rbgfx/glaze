@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- End without blank lines when Ctrl-C stops `glaze record` while it writes a GIF.
+
 ## 0.7.0 - 2026-12-26
 
 - `glaze record -o plasma.gif` writes a GIF, and `-o plasma.apng` an APNG, also without `--gif` or `--apng`. Until now, it made a folder with that name.

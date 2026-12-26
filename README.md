@@ -273,6 +273,7 @@ end
 | `texture(iChannel0, uv)` of an image | `texture(uniforms.name, uv)` with `texture :name, file: "image.png"` in `params` |
 | `iChannelResolution[0].xy` | `textureSize(uniforms.name)`, with rlsl 1.2.0 or newer |
 | A hand-written `hash` or `noise` | The same, or the built-in `noise(p)` with rlsl 1.2.0 or newer |
+| `smoothstep(0.0, fwidth(d), d)` | `smoothstep(0.0, 2.0 / resolution.y, d)`. There is no `fwidth`, but a pixel is `2.0 / resolution.y` wide in the `uv` of the example below. |
 | `texture(iChannel0, uv)` of the buffer itself | `texture(uniforms.previous, uv)` with `feedback :previous` in `params` |
 | Buffer A to D | `buffer :a do ... end`, and `texture(uniforms.a, uv)` to read it. Channels hold 0.0 to 1.0 with 8 bits, not floating-point numbers. |
 

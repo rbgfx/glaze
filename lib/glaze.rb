@@ -504,7 +504,7 @@ module Glaze
         @path, @width, @height, @backend, @fps, @frames, @output_dir, @panel = path, width, height, requested_backend, fps, frames, output_dir, panel
         @params = params
         @directory = directory
-        raise ArgumentError, "unknown RBGL backend: #{@backend}" unless %i[auto file cocoa x11 wayland].include?(@backend)
+        raise ArgumentError, "unknown RBGL backend: #{@backend}; use auto, cocoa, x11, wayland, or file" unless %i[auto file cocoa x11 wayland].include?(@backend)
         raise ArgumentError, "renderer must be :auto, :cpu, or :metal" unless %i[auto cpu metal].include?(@renderer)
         raise ArgumentError, "the parameter panel requires the CPU renderer" if @panel && @renderer == :metal
         @renderer = :cpu if @panel

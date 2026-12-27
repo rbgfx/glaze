@@ -62,6 +62,7 @@ glaze record examples/plasma.rb --seconds 2 --fps 30 -o frames
 glaze record examples/plasma.rb --seconds 2 --fps 30 -o plasma.gif
 glaze record examples/plasma.rb --seconds 2 --fps 30 -o plasma.apng
 glaze export examples/plasma.rb plasma.html
+glaze export examples/plasma.rb plasma.glsl
 ~~~
 
 `glaze new NAME` creates a starting point in `shaders/NAME.rb`, and `glaze COMMAND --help` lists the options of a command.
@@ -284,6 +285,12 @@ end
 | `smoothstep(0.0, fwidth(d), d)` | `smoothstep(0.0, 2.0 / resolution.y, d)`. There is no `fwidth`, but a pixel is `2.0 / resolution.y` wide in the `uv` of the example below. |
 | `texture(iChannel0, uv)` of the buffer itself | `texture(uniforms.previous, uv)` with `feedback :previous` in `params` |
 | Buffer A to D | `buffer :a do ... end`, and `texture(uniforms.a, uv)` to read it. Channels hold 0.0 to 1.0 with 8 bits, not floating-point numbers. |
+
+`glaze export` goes the other way. With a name that ends in `.glsl`, it writes code to paste into the editor of [Shadertoy](https://www.shadertoy.com). Buffers and feedback become the tabs Buffer A to D, and a comment above each part names the channels to set. The parameters keep their current values, which you can change with `--set`. It needs rlsl 1.7.0 or newer. Shadertoy has only its own textures, so choose one in place of your files:
+
+~~~sh
+glaze export examples/life.rb life.glsl
+~~~
 
 A ported ray marcher looks like this:
 

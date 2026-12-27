@@ -12,6 +12,7 @@ module Glaze
   def self.render: (Definition definition, width: Integer, height: Integer, ?time: Numeric, ?params: Hash[Symbol, untyped]) -> Tessel::Image
   def self.capture: (Definition definition, path, ?time: Numeric, ?params: Hash[Symbol, untyped], ?size: [Integer, Integer], ?antialias: bool) -> untyped
   def self.export_webgpu: (Definition definition, path, ?params: Hash[Symbol, untyped]) -> untyped
+  def self.export_shadertoy: (Definition definition, path, ?params: Hash[Symbol, untyped]) -> path
 
   class Param < Struct[untyped]
     attr_accessor name: Symbol

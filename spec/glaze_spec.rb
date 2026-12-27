@@ -1204,10 +1204,72 @@ RSpec.describe Glaze do
       expect(images.map { |image| image["buffer"] }).to all(include("@compute", "@binding(4) var copy"))
     end
 
+    it "exports a part for each tab of Shadertoy" do
+      skip "needs rlsl 1.7.0" unless RLSL::ShaderBuilder.method_defined?(:build_glsl_functions)
+
+      Glaze.export_shadertoy(Glaze.load_file("passes.rb"), "passes.glsl")
+      parts = File.read("passes.glsl").split(/^(?=\/\/ ---- )/)
+
+      expect(parts.map { |part| part.lines.first }).to eq(["// ---- Buffer A ----\n", "// ---- Buffer B ----\n", "// ---- Image ----\n"])
+      expect(parts[1]).to include("// Set iChannel0 to Buffer A.\n", "#define count iChannel0\n", "void mainImage(out vec4 fragColor, in vec2 fragCoord) {")
+    end
+
     it "explains a missing block and a name that is taken" do
       expect { Glaze.shader(:x) { buffer :a } }.to raise_error(ArgumentError, "buffer a has no block")
       expect { Glaze.shader(:x) { buffer(:time) { 1 } } }.to raise_error(ArgumentError, /reserved: time/)
       expect { Glaze.shader(:x) { params { float :a }; buffer(:a) { 1 } } }.to raise_error(ArgumentError, "duplicate uniform: a")
+    end
+  end
+
+  describe "export for Shadertoy" do
+    before { skip "needs rlsl 1.7.0" unless RLSL::ShaderBuilder.method_defined?(:build_glsl_functions) }
+
+    around { |example| Dir.mktmpdir { |directory| Dir.chdir(directory) { example.run } } }
+
+    def export(definition, **options) = File.read(Glaze.export_shadertoy(definition, "out.glsl", **options))
+
+    it "passes the values of the parameters in the types of GLSL" do
+      definition = Glaze.shader(:tinted) do
+        params do
+          float :gain, default: 1, range: 0..9
+          int :steps, default: 3
+          bool :wide, default: true
+          color :tint, default: "#ff0000"
+        end
+        fragment do |point, resolution, u|
+          u.tint * u.gain * float(u.steps)
+        end
+      end
+
+      expect(export(definition)).to include("iMouse,\n        1.0 /* gain */,\n        3 /* steps */,\n        true /* wide */,\n        vec3(1.0, 0.0, 0.0) /* tint */\n    );")
+      expect(export(definition, params: { gain: 2 })).to include("2.0 /* gain */")
+      expect { export(definition, params: { gain: 20 }) }.to raise_error(ArgumentError, /gain/)
+    end
+
+    it "draws a shader with feedback in a buffer, which the image shows" do
+      definition = Glaze.shader(:trails) do
+        params do
+          feedback :previous
+          texture :paper, file: "paper.png"
+        end
+        fragment do |point, resolution, u|
+          texture(u.previous, point / resolution).rgb + texture(u.paper, point / resolution).rgb
+        end
+      end
+      buffer, image = export(definition).split(/^(?=\/\/ ---- Image)/)
+
+      expect(buffer).to start_with("// ---- Buffer A ----\n// Set iChannel0 to Buffer A.\n// Set iChannel1 to a texture, in place of paper.png.\n")
+      expect(image).to include("// Set iChannel0 to Buffer A.\n", "texelFetch(iChannel0")
+    end
+
+    it "names the limits of Shadertoy" do
+      definition = Glaze.shader(:many) do
+        params { 5.times { |index| texture :"t#{index}", file: "a.png" } }
+        fragment do |point, resolution, u|
+          vec3(0.0)
+        end
+      end
+      expect { export(definition) }.to raise_error(Glaze::Error, "Shadertoy has four channels, but many has 5 textures and buffers")
     end
   end
 

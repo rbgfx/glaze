@@ -19,7 +19,7 @@ USAGE = <<~TEXT
     glaze run FILE                Open a window and reload the shader when the file changes
     glaze shot FILE               Save one frame as shot.png
     glaze record FILE             Save an animation as PNG frames, a GIF, or an APNG
-    glaze export FILE [PATH]      Write a WebGPU page
+    glaze export FILE [PATH]      Write a WebGPU page, or code for Shadertoy to a .glsl file
     glaze COMMAND --help          Show the options of a command
     glaze --version               Show the version
 TEXT
@@ -224,7 +224,8 @@ begin
     end.parse!(ARGV)
     path = shader_path.call
     output = ARGV.shift || "#{File.basename(path, ".rb")}.html"
-    Glaze.export_webgpu(Glaze.load_file(path), output, params: params)
+    exporter = File.extname(output) == ".glsl" ? :export_shadertoy : :export_webgpu
+    Glaze.public_send(exporter, Glaze.load_file(path), output, params: params)
     puts output
   else
     warn "glaze: unknown command: #{command}" if command

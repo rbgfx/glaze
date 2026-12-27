@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Write code for Shadertoy with `glaze export shader.rb shader.glsl`, also for shaders with buffers and feedback. It needs rlsl 1.7.0 or newer.
 - Run a shader in the terminal with `glaze run shader.rb --backend terminal`, for example over SSH. It needs RBGL 1.5.0 or newer.
 - Write a PNG to the standard output with `glaze shot … -o -`, for example for `| termvas view -`, which shows it in the terminal.
 - Point to `-o` in `glaze shot shader.rb image.png`. The name was ignored.

@@ -973,6 +973,54 @@ module Glaze
         path
       end
     end
+
+    # Writes GLSL for the editor of shadertoy.com, with one part for each of its tabs.
+    module Shadertoy
+      BUFFERS = %w[A B C D].map { |letter| "Buffer #{letter}" }.freeze
+
+      module_function
+
+      def write(definition, path, params: {})
+        raise Error, "export for Shadertoy requires rlsl 1.7.0 or newer" unless definition.rlsl_builder.respond_to?(:build_glsl_functions)
+
+        textures = definition.params.select { |param| param.type == :sampler2D }
+        raise Error, "Shadertoy has four channels, but #{definition.name} has #{textures.length} textures and buffers" if textures.length > 4
+
+        # Shadertoy lets only buffers read their previous image, so with feedback the shader draws into one that the image shows.
+        passes = textures.select(&:buffer).map { |param| [param, param.buffer] }
+        passes << [textures.find(&:feedback?), definition.fragment_block]
+        raise Error, "Shadertoy has four buffers, but #{definition.name} needs #{passes.length}" if passes.length > 4 && passes.last.first
+
+        tabs = passes.each_with_index.to_h { |(param, _), index| [param, param ? BUFFERS.fetch(index) : "Image"] }
+        channels = textures.map { |param| tabs[param] || "a texture, in place of #{param.file}" }
+        values = definition.param_values(params)
+        settings = (definition.params - textures).map { |param| "#{literal(param.type, values.fetch(param.name, param.default))} /* #{param.name} */" }
+        parts = passes.map { |param, fragment| part(tabs[param], definition.rlsl_builder(fragment), textures, channels, settings) }
+        if passes.last.first
+          parts << "// ---- Image ----\n// Set iChannel0 to #{tabs[passes.last.first]}.\n" \
+                   "void mainImage(out vec4 fragColor, in vec2 fragCoord) {\n    fragColor = texelFetch(iChannel0, ivec2(fragCoord), 0);\n}\n"
+        end
+        File.write(path, parts.join("\n"))
+        path
+      end
+
+      def part(tab, builder, textures, channels, settings)
+        code = builder.build_glsl_functions(textures: textures.each_with_index.to_h { |param, index| [param.name, "iChannel#{index}"] })
+        uniforms = ["iResolution.xy", "iTime", "iFrame", "iMouse", *settings].join(",\n        ")
+        used = channels.each_with_index.filter_map { |channel, index| "// Set iChannel#{index} to #{channel}.\n" if code.include?("iChannel#{index}") }
+        "// ---- #{tab} ----\n#{used.join}#{code}\n" \
+          "void mainImage(out vec4 fragColor, in vec2 fragCoord) {\n    u = ShaderUniforms(\n        #{uniforms}\n    );\n" \
+          "    fragColor = vec4(clamp(shader_fragment(fragCoord - 0.5, iResolution.xy), 0.0, 1.0), 1.0);\n}\n"
+      end
+      private_class_method :part
+
+      def literal(type, value)
+        return "#{type}(#{value.map(&:to_f).join(", ")})" if value.is_a?(Array)
+
+        (type == :float ? value.to_f : value).to_s
+      end
+      private_class_method :literal
+    end
   end
 
   module_function
@@ -1044,6 +1092,11 @@ module Glaze
 
   def export_webgpu(definition, path, params: {})
     Export::WebGPU.write(definition, path, params: params)
+  end
+
+  # Writes GLSL to paste into the editor of shadertoy.com.
+  def export_shadertoy(definition, path, params: {})
+    Export::Shadertoy.write(definition, path, params: params)
   end
 
   def run_file(path, **options)

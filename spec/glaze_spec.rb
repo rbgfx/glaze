@@ -333,6 +333,8 @@ RSpec.describe Glaze do
     end
 
     it "copies an example that draws under its new name" do
+      skip "uniforms in helpers need rlsl newer than 1.0.1" unless RLSL::UniformTypes.compiled_types.include?(:sampler2D)
+
       %w[gradient life plasma scene trails].each do |example|
         stdout, stderr, status = glaze("new", "my_#{example}", "--from", example)
 

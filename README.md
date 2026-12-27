@@ -76,6 +76,12 @@ glaze export examples/plasma.rb plasma.html
 glaze shot examples/plasma.rb --antialias -o smooth.png
 ~~~
 
+Draw in the terminal instead of a window, for example over SSH. The keys below and the mouse work there too. It needs Termvas and RBGL 1.5.0 or newer:
+
+~~~sh
+glaze run examples/plasma.rb --backend terminal --size 160x90
+~~~
+
 Run a fixed number of headless CPU frames:
 
 ~~~sh

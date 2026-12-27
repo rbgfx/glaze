@@ -86,7 +86,7 @@ begin
     OptionParser.new do |opts|
       opts.banner = "Usage: glaze run FILE [options]"
       opts.on("--size SIZE", "Window size (default 640x360)", &set_size)
-      opts.on("--backend NAME", "auto, file, cocoa, x11 or wayland") { |value| backend = value.to_sym }
+      opts.on("--backend NAME", "auto, file, cocoa, x11, wayland or terminal") { |value| backend = value.to_sym }
       opts.on("--renderer NAME", "auto, cpu or metal") { |value| renderer = value.to_sym }
       opts.on("--fps N", Integer, "Frame rate limit (default 60)") { |value| fps = value }
       opts.on("--frames N", Integer, "Number of frames for the file backend") { |value| frames = value }

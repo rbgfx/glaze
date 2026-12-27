@@ -504,7 +504,7 @@ module Glaze
         @path, @width, @height, @backend, @fps, @frames, @output_dir, @panel = path, width, height, requested_backend, fps, frames, output_dir, panel
         @params = params
         @directory = directory
-        raise ArgumentError, "unknown RBGL backend: #{@backend}; use auto, cocoa, x11, wayland, or file" unless %i[auto file cocoa x11 wayland].include?(@backend)
+        raise ArgumentError, "unknown RBGL backend: #{@backend}; use auto, cocoa, x11, wayland, terminal, or file" unless %i[auto file cocoa x11 wayland terminal].include?(@backend)
         raise ArgumentError, "renderer must be :auto, :cpu, or :metal" unless %i[auto cpu metal].include?(@renderer)
         raise ArgumentError, "the parameter panel requires the CPU renderer" if @panel && @renderer == :metal
         @renderer = :cpu if @panel
@@ -544,7 +544,7 @@ module Glaze
               key = event[:key]
               key = key.to_sym if key.respond_to?(:to_sym)
               save_shot = true if key == :s || event[:char] == "s"
-              clock.paused? ? clock.resume : clock.pause if key == :space
+              clock.paused? ? clock.resume : clock.pause if key == :space || event[:char] == " "
               clock.reset if key == :r
               show_hud = !show_hud if key == :h || event[:char] == "h"
               params.select(params.selected + 1) if %i[tab down].include?(key)
@@ -568,10 +568,11 @@ module Glaze
               params = params.carry_over(candidate.definition)
               panel = ParamPanel.new(candidate.definition) if panel
               reload_error = nil
-              warn "reloaded #{@path}"
+              # The picture of the terminal backend covers all messages.
+              warn "reloaded #{@path}" unless @backend == :terminal
             rescue ScriptError, StandardError => e
               reload_error = e.message.gsub(File.expand_path(@path)) { @path }
-              warn "reload failed: #{reload_error}"
+              warn "reload failed: #{reload_error}" unless @backend == :terminal
             end
           end
           clock.tick

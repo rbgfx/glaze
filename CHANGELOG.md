@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.8.0 - 2026-12-28
 
 - Record an APNG in several processes, up to three times as fast. It needs Flipbook 0.11.0.
 - Write a page to the standard output with `glaze export shader.rb -`, and explain empty values and infinite times.

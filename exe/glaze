@@ -34,6 +34,8 @@ parse_value = lambda do |value|
   next value if value.start_with?("#")
 
   components = JSON.parse("[#{value}]")
+  raise JSON::ParserError if components.empty? || components.include?(nil)
+
   components.length == 1 ? components.first : components
 rescue JSON::ParserError
   raise OptionParser::InvalidArgument, "expected a number, true, false, comma-separated numbers, or a color such as #ff8800"
@@ -131,6 +133,8 @@ begin
       opts.on("--size SIZE", "Image size (default 640x360)", &set_size)
       opts.on("--set NAME=VALUE", "Set a parameter", &set_param)
     end.parse!(ARGV)
+    raise ArgumentError, "--time must be finite" unless time.finite?
+
     definition = Glaze.load_file(shader_path.call)
     capture = ->(target) { Glaze.capture(definition, target, time: time, size: size, params: definition.param_values(params), antialias: antialias) }
     if output == "-"
@@ -175,7 +179,7 @@ begin
         record_format = :apng
       end
     end.parse!(ARGV)
-    raise ArgumentError, "fps and seconds must be positive" unless fps.positive? && seconds.positive?
+    raise ArgumentError, "fps and seconds must be positive" unless fps.positive? && seconds.positive? && seconds.finite?
     record_format ||= { ".gif" => :gif, ".apng" => :apng }[File.extname(destination).downcase]
     path = shader_path.call
     definition = Glaze.load_file(path)
@@ -229,14 +233,16 @@ begin
     end
   when "export"
     OptionParser.new do |opts|
-      opts.banner = "Usage: glaze export FILE [PATH] [options]"
+      opts.banner = "Usage: glaze export FILE [PATH] [options], with - as PATH for a page on the standard output"
       opts.on("--set NAME=VALUE", "Set the initial value of a parameter", &set_param)
     end.parse!(ARGV)
     path = shader_path.call
     output = ARGV.shift || "#{File.basename(path, ".rb")}.html"
+    to_stdout = output == "-"
+    output = "/dev/stdout" if to_stdout
     exporter = File.extname(output) == ".glsl" ? :export_shadertoy : :export_webgpu
     Glaze.public_send(exporter, Glaze.load_file(path), output, params: params)
-    puts output
+    puts output unless to_stdout
   else
     warn "glaze: unknown command: #{command}" if command
     warn USAGE

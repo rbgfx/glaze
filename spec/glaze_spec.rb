@@ -383,6 +383,9 @@ RSpec.describe Glaze do
         ["shot", "missing.rb"] => "missing.rb: No such file",
         ["shot", "unknown.rb", "--size", "640"] => "--size expected WIDTHxHEIGHT",
         ["shot", "ranged.rb", "--set", "speed=9"] => "speed: uniform value 9 is outside its range 0.0..4.0\n",
+        ["shot", "ranged.rb", "--set", "speed=null"] => "--set expected a number",
+        ["shot", "ranged.rb", "--time", "1e400"] => "--time must be finite",
+        ["record", "ranged.rb", "--seconds", "1e400"] => "fps and seconds must be positive",
         ["record", "unknown.rb", "--size", "0x10"] => "--size expected WIDTHxHEIGHT",
         ["shot", "unknown.rb", "--bogus"] => "invalid option: --bogus",
         ["shot", "unknown.rb"] => /Unknown shader function wiggle at .*unknown\.rb:3:\d+$/,
@@ -506,6 +509,9 @@ RSpec.describe Glaze do
       expect(status.success?).to be(true), stderr
       exported = JSON.parse(File.read("settable.html")[/const params = (\[.*\]);$/, 1])
       expect(exported.to_h { |param| param.values_at("name", "default") }).to eq("gain" => 0.4, "offset" => [0.0, 0.0])
+
+      page, stderr, status = glaze("export", "settable.rb", "-", "--set", "gain=0.4")
+      expect([page, stderr, status.success?]).to eq([File.read("settable.html"), "", true])
     end
 
     it "changes them during a recording" do

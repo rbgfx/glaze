@@ -1,4 +1,75 @@
 module Glaze
   VERSION: String
-  # See the writing guide of rbs: https://github.com/ruby/rbs#guides
+
+  class Error < StandardError
+  end
+
+  # Defines a shader. Files that `glaze run` opens hold one.
+  def self.shader: (String | Symbol name) ?{ (?) [self: Definition] -> untyped } -> Definition
+  def self.definitions: () -> Array[Definition]
+  def self.load_file: (path, ?directory: path?) -> Definition
+  def self.run_file: (path, **untyped options) -> untyped
+  def self.render: (Definition definition, width: Integer, height: Integer, ?time: Numeric, ?params: Hash[Symbol, untyped]) -> Tessel::Image
+  def self.capture: (Definition definition, path, ?time: Numeric, ?params: Hash[Symbol, untyped], ?size: [Integer, Integer], ?antialias: bool) -> untyped
+  def self.export_webgpu: (Definition definition, path, ?params: Hash[Symbol, untyped]) -> untyped
+
+  class Param < Struct[untyped]
+    attr_accessor name: Symbol
+    attr_accessor type: Symbol
+    attr_accessor default: untyped
+    attr_accessor range: Range[untyped]?
+    attr_accessor step: Numeric?
+    attr_accessor file: String?
+    attr_accessor color: bool?
+    attr_accessor buffer: Symbol?
+    def maximum: () -> Numeric?
+    def feedback?: () -> bool
+  end
+
+  class ParamsContext
+    attr_reader params: Array[Param]
+    def float: (String | Symbol name, ?default: Numeric?, ?range: Range[untyped]?, ?step: Numeric?) -> untyped
+    def int: (String | Symbol name, ?default: Integer?, ?range: Range[untyped]?, ?step: Numeric?) -> untyped
+    def bool: (String | Symbol name, ?default: bool?, ?range: Range[untyped]?, ?step: Numeric?) -> untyped
+    def vec2: (String | Symbol name, ?default: Array[Numeric]?, ?range: Range[untyped]?, ?step: Numeric?) -> untyped
+    def vec3: (String | Symbol name, ?default: Array[Numeric]?, ?range: Range[untyped]?, ?step: Numeric?) -> untyped
+    def vec4: (String | Symbol name, ?default: Array[Numeric]?, ?range: Range[untyped]?, ?step: Numeric?) -> untyped
+    def color: (String | Symbol name, ?default: String | Array[Numeric]) -> untyped
+    def texture: (String | Symbol name, file: path) -> untyped
+    def feedback: (String | Symbol name) -> untyped
+  end
+
+  class Definition
+    attr_reader name: String | Symbol
+    def initialize: (String | Symbol name) -> void
+    # Declares the parameters with a block, or returns them.
+    def params: () -> Array[Param]
+              | () { (?) [self: ParamsContext] -> untyped } -> untyped
+    def param: (String | Symbol name) -> Param?
+    # The blocks hold shader code, which RLSL translates.
+    def fragment: (?Symbol mode) { (?) -> untyped } -> untyped
+    def buffer: (String | Symbol name, ?Symbol mode) { (?) -> untyped } -> untyped
+    def helpers: (?Symbol mode) { (?) -> untyped } -> untyped
+    def functions: () { (?) -> untyped } -> untyped
+    def buffers: () -> Array[Param]
+    def feedback?: () -> bool
+  end
+
+  module Runners
+    class CPU
+      attr_reader definition: Definition
+      def initialize: (Definition definition, ?antialias: bool) -> void
+      def render: (width: Integer, height: Integer, ?time: Numeric, ?frame: Integer, ?mouse: Array[Numeric], ?params: Hash[Symbol, untyped]) -> Tessel::Image
+    end
+
+    class Window
+      def initialize: (path, width: Integer, height: Integer, ?backend: untyped, ?renderer: Symbol | String, ?fps: Numeric, ?frames: Integer?, ?output_dir: path, ?panel: bool, ?params: Hash[Symbol, untyped], ?directory: path?) -> void
+      def run: () -> untyped
+    end
+  end
+end
+
+module Tessel
+  class Image
+  end
 end

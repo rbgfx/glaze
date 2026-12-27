@@ -5,6 +5,7 @@
 - Write a PNG to the standard output with `glaze shot … -o -`, for example for `| termvas view -`, which shows it in the terminal.
 - Point to `-o` in `glaze shot shader.rb image.png`. The name was ignored.
 - End without blank lines when Ctrl-C stops `glaze record` while it writes a GIF.
+- Add RBS signatures, which were empty.
 
 ## 0.7.0 - 2026-12-26
 

@@ -15,7 +15,7 @@ end
 USAGE = <<~TEXT
   usage: glaze COMMAND [options]
 
-    glaze new NAME                Create shaders/NAME.rb
+    glaze new NAME                Create shaders/NAME.rb, or copy an example with --from
     glaze run FILE                Open a window and reload the shader when the file changes
     glaze shot FILE               Save one frame as shot.png
     glaze record FILE             Save an animation as PNG frames, a GIF, or an APNG
@@ -66,13 +66,23 @@ begin
   when "--version", "-v"
     puts Glaze::VERSION
   when "new"
-    OptionParser.new { |opts| opts.banner = "Usage: glaze new NAME" }.parse!(ARGV)
+    # Shaders that need other files would not work as copies.
+    examples = Dir[File.expand_path("../examples/*.rb", __dir__)].sort.to_h { |file| [File.basename(file, ".rb"), File.read(file)] }.reject { |_, code| code.include?("file:") }
+    from = nil
+    OptionParser.new do |opts|
+      opts.banner = "Usage: glaze new NAME [options]"
+      opts.on("--from EXAMPLE", "Start with a copy of #{examples.keys.join(", ")}") { |value| from = value }
+    end.parse!(ARGV)
     name = ARGV.shift || "shader"
     raise ArgumentError, "shader name must contain only letters, digits and underscores" unless name.match?(/\A[a-zA-Z][a-zA-Z0-9_]*\z/)
+    raise ArgumentError, "no example named #{from}; use #{examples.keys.join(", ")}" if from && !examples.key?(from)
+
+    code = "Glaze.shader :#{name} do\n  fragment do |frag_coord, resolution, u|\n    uv = frag_coord / resolution\n    vec3(uv.x, uv.y, 0.2)\n  end\nend\n"
+    code = examples[from].sub(/^Glaze\.shader\W+\w+/) { |start| start.sub(/\w+\z/, name) } if from
     path = File.join("shaders", "#{name}.rb")
     FileUtils.mkdir_p(File.dirname(path))
     File.open(path, File::WRONLY | File::CREAT | File::EXCL) do |file|
-      file.write("Glaze.shader :#{name} do\n  fragment do |frag_coord, resolution, u|\n    uv = frag_coord / resolution\n    vec3(uv.x, uv.y, 0.2)\n  end\nend\n")
+      file.write(code)
     end
     puts path
   when "run"

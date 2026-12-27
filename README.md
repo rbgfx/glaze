@@ -65,7 +65,14 @@ glaze export examples/plasma.rb plasma.html
 glaze export examples/plasma.rb plasma.glsl
 ~~~
 
-`glaze new NAME` creates a starting point in `shaders/NAME.rb`, and `glaze COMMAND --help` lists the options of a command.
+`glaze new NAME` creates a starting point in `shaders/NAME.rb`. `--from` starts with a copy of an example: `gradient`, `plasma`, `trails`, which remembers the previous frame, `life`, which keeps its state in a buffer, or `scene`, a 3D scene with shadows:
+
+~~~sh
+glaze new planet --from scene
+glaze run shaders/planet.rb
+~~~
+
+`glaze COMMAND --help` lists the options of a command.
 
 `glaze shot examples/plasma.rb -o - | termvas view -` shows the image in the terminal with [Termvas](https://github.com/rbgfx/termvas). `-o -` writes a PNG to the standard output.
 

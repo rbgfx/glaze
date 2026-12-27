@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Start with a copy of an example with `glaze new planet --from scene`. The new example `scene` shows how to draw a 3D scene with shadows.
 - Write code for Shadertoy with `glaze export shader.rb shader.glsl`, also for shaders with buffers and feedback. It needs rlsl 1.7.0 or newer.
 - Run a shader in the terminal with `glaze run shader.rb --backend terminal`, for example over SSH. It needs RBGL 1.5.0 or newer.
 - Write a PNG to the standard output with `glaze shot … -o -`, for example for `| termvas view -`, which shows it in the terminal.

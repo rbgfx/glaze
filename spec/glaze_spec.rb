@@ -332,6 +332,22 @@ RSpec.describe Glaze do
       expect(File.read("shaders/existing.rb")).to eq("my shader\n")
     end
 
+    it "copies an example that draws under its new name" do
+      %w[gradient life plasma scene trails].each do |example|
+        stdout, stderr, status = glaze("new", "my_#{example}", "--from", example)
+
+        expect([stdout, stderr, status.success?]).to eq(["shaders/my_#{example}.rb\n", "", true])
+        expect(Glaze.load_file("shaders/my_#{example}.rb").name).to eq(:"my_#{example}")
+      end
+      Glaze.capture(Glaze.load_file("shaders/my_scene.rb"), "scene.png", size: [16, 9])
+      image = Tessel.read("scene.png")
+      expect(image[8, 4]).not_to eq(image[8, 0])
+
+      _stdout, stderr, status = glaze("new", "other", "--from", "textured")
+      expect([stderr, status.success?]).to eq(["glaze: no example named textured; use gradient, life, plasma, scene, trails\n", false])
+      expect(File.exist?("shaders/other.rb")).to be(false)
+    end
+
     it "describes its commands and their options" do
       ["help", "--help"].each do |argument|
         stdout, _stderr, status = glaze(argument)

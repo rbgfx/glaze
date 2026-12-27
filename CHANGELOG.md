@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Record an APNG in several processes, up to three times as fast. It needs Flipbook 0.11.0.
 - Write a page to the standard output with `glaze export shader.rb -`, and explain empty values and infinite times.
 - Start with a copy of an example with `glaze new planet --from scene`. The new example `scene` shows how to draw a 3D scene with shadows.
 - Write code for Shadertoy with `glaze export shader.rb shader.glsl`, also for shaders with buffers and feedback. It needs rlsl 1.7.0 or newer.

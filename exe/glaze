@@ -204,7 +204,9 @@ begin
         Glaze::Export::GIF.write(output, width: size[0], height: size[1], fps: fps, frame_count: frame_count,
                                  progress: ->(frame) { show_progress.call(frame, frame_count) }, &render)
       else
-        Flipbook::APNG::Writer.open(output, width: size[0], height: size[1], loop: true) do |writer|
+        # Several processes made an APNG with small changes slower before Flipbook 0.11.0, the first version with Flipbook.info.
+        jobs = Flipbook.respond_to?(:info) ? { jobs: Etc.nprocessors.clamp(1, 8) } : {}
+        Flipbook::APNG::Writer.open(output, width: size[0], height: size[1], loop: true, **jobs) do |writer|
           frame_count.times do |frame|
             show_progress.call(frame, frame_count)
             writer.add(render.call(frame), delay: Rational(1, fps))

@@ -66,6 +66,6 @@ Glaze.shader :scene do
       color = surface * (light + vec3(0.25, 0.3, 0.4) * (0.6 + 0.4 * normal.y))
       color = mix(color, sky, smoothstep(8.0, 20.0, travelled))
     end
-    sqrt(color)
+    vec3(sqrt(color.x), sqrt(color.y), sqrt(color.z))
   end
 end

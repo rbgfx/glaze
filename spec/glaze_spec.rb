@@ -301,13 +301,15 @@ RSpec.describe Glaze do
     root = File.expand_path("..", __dir__)
     shader = File.join(root, "examples", "gradient.rb")
     Dir.mktmpdir do |directory|
-      [["--gif", "record.gif"], ["--apng", "record.apng"], ["--apng", "record.png"], [nil, "named.GIF"], [nil, "named.apng"]].each do |flag, name|
-        output = File.join(directory, name)
-        stdout, stderr, status = Open3.capture3(ENV.to_h, RbConfig.ruby, "-Ilib", "exe/glaze", "record", shader,
-                                               *flag, "--seconds", "0.2", "--fps", "10", "--size", "4x3", "-o", output, chdir: root)
+      [["--gif", "record.gif"], ["--apng", "record.apng"], ["--apng", "record.png"], [nil, "named.GIF"], [nil, "named.apng"]].then do |cases|
+        at_once(cases) do |flag, name|
+          output = File.join(directory, name)
+          [output, *glaze("record", shader, *flag, "--seconds", "0.2", "--fps", "10", "--size", "4x3", "-o", output)]
+        end
+      end.each do |output, stdout, stderr, status|
         expect(status.success?).to be(true), stderr
         expect(stdout).to eq("#{output}\n")
-        if name.downcase.end_with?(".gif")
+        if output.downcase.end_with?(".gif")
           expect(Flipbook.read(output).length).to eq(2)
         else
           expect(File.binread(output)).to include("acTL")
@@ -335,9 +337,7 @@ RSpec.describe Glaze do
     it "copies an example that draws under its new name" do
       skip "uniforms in helpers need rlsl newer than 1.0.1" unless RLSL::UniformTypes.compiled_types.include?(:sampler2D)
 
-      %w[gradient life plasma scene trails].each do |example|
-        stdout, stderr, status = glaze("new", "my_#{example}", "--from", example)
-
+      at_once(%w[gradient life plasma scene trails]) { |example| [example, *glaze("new", "my_#{example}", "--from", example)] }.each do |example, stdout, stderr, status|
         expect([stdout, stderr, status.success?]).to eq(["shaders/my_#{example}.rb\n", "", true])
         expect(Glaze.load_file("shaders/my_#{example}.rb").name).to eq(:"my_#{example}")
       end
@@ -391,9 +391,7 @@ RSpec.describe Glaze do
         ["shot", "unknown.rb"] => /Unknown shader function wiggle at .*unknown\.rb:3:\d+$/,
         ["shot", "undeclared.rb"] => /undeclared\.rb:2: missing keyword: :returns/,
         ["run", "ruby_error.rb"] => /\Aglaze: ruby_error\.rb:2: undefined method 'frogment'|\Aglaze: ruby_error\.rb:2: undefined method `frogment'/
-      }.each do |arguments, message|
-        _stdout, stderr, status = glaze(*arguments)
-
+      }.then { |cases| at_once(cases) { |arguments, message| [message, *glaze(*arguments)] } }.each do |message, _stdout, stderr, status|
         expect(status.exitstatus).to eq(1)
         expect(stderr).to match(message).and match(/\Aglaze: .*\n\z/)
       end
@@ -521,8 +519,7 @@ RSpec.describe Glaze do
       expect(recorded.map { |image| image[0, 0].first(3) }).to eq([[0, 51, 255], [127, 102, 204], [255, 153, 153], [191, 204, 102], [127, 255, 51]])
       expect(JSON.parse(recorded[2].metadata["glaze:uniforms"])["gain"]).to eq(1.0)
 
-      ["gain=0", "gain", "gain=0..2", "gain=0..", "gain=0...1", "gain=0..1,1", "missing=0..1"].each do |sweep|
-        _stdout, stderr, status = glaze("record", "settable.rb", "--sweep", sweep, "-o", "rejected")
+      ["gain=0", "gain", "gain=0..2", "gain=0..", "gain=0...1", "gain=0..1,1", "missing=0..1"].then { |sweeps| at_once(sweeps) { |sweep| [sweep, *glaze("record", "settable.rb", "--sweep", sweep, "-o", "rejected")] } }.each do |sweep, _stdout, stderr, status|
         expect(status.success?).to be(false), sweep
         expect(stderr).to match(/\Aglaze: .*\n\z/)
         expect(File.exist?("rejected")).to be(false)
@@ -543,9 +540,7 @@ RSpec.describe Glaze do
     end
 
     it "rejects values that do not fit the declaration" do
-      %w[gain=2 gain=fast gain missing=1 offset=1].each do |assignment|
-        _stdout, stderr, status = glaze("shot", "settable.rb", "--set", assignment, "--size", "1x1")
-
+      at_once(%w[gain=2 gain=fast gain missing=1 offset=1]) { |assignment| [assignment, *glaze("shot", "settable.rb", "--set", assignment, "--size", "1x1")] }.each do |assignment, _stdout, stderr, status|
         expect(status.success?).to be(false), assignment
         expect(stderr).to match(/\Aglaze: .*\n\z/)
         expect(File.exist?("shot.png")).to be(false)

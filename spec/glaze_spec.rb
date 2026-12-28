@@ -280,6 +280,23 @@ RSpec.describe Glaze do
       end
     end
 
+    it "writes long recordings of slow frames and warns once about frames that are too short" do
+      skip "no fork" unless Process.respond_to?(:fork)
+      write = ->(fps, processes) { Glaze::Export::GIF.write("#{processes}.gif", width: 8, height: 4, fps:, frame_count: 33, processes:) { |frame| frame_image(frame) } }
+      [1, 2].each { |processes| write.call(1/50r, processes) }
+      expect(File.binread("2.gif")).to eq(File.binread("1.gif"))
+      warnings = [1, 2].map do |processes|
+        reader, writer = IO.pipe
+        original = $stderr.dup
+        $stderr.reopen(writer)
+        write.call(100, processes)
+        $stderr.reopen(original)
+        writer.close
+        reader.read
+      end
+      expect(warnings.last).to eq(warnings.first)
+    end
+
     it "keeps the previous file and leaves nothing behind when a frame fails" do
       File.write("movie.gif", "previous")
       write = lambda do |bad_frame|
@@ -1170,6 +1187,12 @@ RSpec.describe Glaze do
       expect(colors).to eq([[51, 0, 51], [102, 51, 102], [102, 51, 102], [153, 102, 153], [51, 0, 51]])
     end
 
+    it "rounds the colors of a buffer" do
+      require_cpu_textures
+      File.write("half.rb", "Glaze.shader(:half) { buffer(:gray) { |_p, _r, _u| vec3(0.5) }; fragment { |p, r, u| vec3(step(0.5, texture(u.gray, p / r).r)) } }\n")
+      expect(Glaze::Runners::CPU.new(Glaze.load_file("half.rb")).render(width: 1, height: 1)[0, 0]).to eq([255, 255, 255, 255])
+    end
+
     it "renders earlier frames for a screenshot only when a buffer reads them" do
       require_cpu_textures
       Glaze.capture(Glaze.load_file("passes.rb"), "shot.png", time: 0.05, size: [1, 1])
@@ -1292,6 +1315,7 @@ RSpec.describe Glaze do
       buffer, image = export(definition).split(/^(?=\/\/ ---- Image)/)
 
       expect(buffer).to start_with("// ---- Buffer A ----\n// Set iChannel0 to Buffer A.\n// Set iChannel1 to a texture, in place of paper.png.\n")
+      expect(buffer).not_to match(%r{/\* (?:previous|paper) \*/})
       expect(image).to include("// Set iChannel0 to Buffer A.\n", "texelFetch(iChannel0")
     end
 
@@ -1376,6 +1400,8 @@ RSpec.describe Glaze do
       expect { context.feedback(:paper) }.to raise_error(ArgumentError, "duplicate uniform: paper")
       expect { context.texture(:noise, file: "") }.to raise_error(ArgumentError, "texture file is required")
       expect { context.feedback("time") }.to raise_error(ArgumentError, "uniform name is reserved: time")
+      expect { context.float("time") }.to raise_error(ArgumentError, "uniform name is reserved: time")
+      expect { context.int("paper") }.to raise_error(ArgumentError, "duplicate uniform: paper")
     end
 
     it "reject values for params that a shader does not have" do
@@ -1471,8 +1497,8 @@ RSpec.describe Glaze do
         definition.fragment { value }
         Glaze.render(definition, width: 1, height: 1)[0, 0]
       end
-      expect([0.2, 1, [0.2, 0.4, 1.0], [2, 1.5, 254.6], [0, 0, 0, 0.2], [0.2, 0, 0, 1, 1]].map(&color)).to eq(
-        [[51, 51, 51, 255], [255, 255, 255, 255], [51, 102, 255, 255], [2, 2, 255, 255], [0, 0, 0, 51], [51, 0, 0, 255]]
+      expect([0.2, 1, [0.2, 0.4, 1.0], [2, 1.5, 254.6], [300, -3, 0], [0, 0, 0, 0.2], [0.2, 0, 0, 1, 1]].map(&color)).to eq(
+        [[51, 51, 51, 255], [255, 255, 255, 255], [51, 102, 255, 255], [2, 2, 255, 255], [255, 0, 0, 255], [0, 0, 0, 51], [51, 0, 0, 255]]
       )
       expect(Glaze.render(Glaze::Definition.new(:empty), width: 2, height: 1).bytes).to eq("\0" * 8)
     end
@@ -1586,7 +1612,7 @@ RSpec.describe Glaze do
     definition = Glaze::Definition.new(:sweep)
     definition.params { float :gain }
     sweep = Glaze::Sweep.new(definition, gain: [0, 10, 2])
-    expect([0.0, 0.25, 0.5, 0.75, 1.0].map { |position| sweep.at(position)[:gain] }).to eq([0, 5, 10, 6, 2])
+    expect([0.0, 0.25, 0.4, 0.5, 0.75, 1.0].map { |position| sweep.at(position)[:gain] }).to eq([0, 5, 8, 10, 6, 2])
   end
 
   it "sees no change in a file that is gone" do
@@ -1610,10 +1636,10 @@ RSpec.describe Glaze do
       int :count, range: 0..4
     end
     panel = Glaze::Runners::ParamPanel.new(definition)
-    values = { tint: [0.2, 0.4, 1.0], gain: 0.5, count: 3 }
+    values = { tint: [0.2, 0.8, 1.0], gain: 0.5, count: 3 }
     panel.render(Tessel::Image.new(300, 200), events: [], values: values)
     texts = panel.ui.draw_list.commands.filter_map { |command| command[1] if command[0] == :text }
-    expect(texts).to eq(["Parameters", "tint R: 51", "tint G: 102", "tint B: 255", "gain: 0.5", "count: 3"])
+    expect(texts).to eq(["Parameters", "tint R: 51", "tint G: 204", "tint B: 255", "gain: 0.5", "count: 3"])
   end
 
   it "reports the finished frames of a GIF and keeps the mode of its file" do
@@ -1701,6 +1727,23 @@ RSpec.describe Glaze do
       expect(frames.map { |bytes| bytes.unpack("C3") }).to eq([[51, 0, 0], [51, 0, 102], [51, 51, 102], [51, 51, 102]])
     end
 
+    it "starts with the given params and reads the files of a shader from the given folder" do
+      File.write("one.rb", <<~SHADER)
+        Glaze.shader(:one) do
+          params { float :a; float :b, step: 0.2; float :c, step: 0.4 }
+          fragment { |_p, _r, u| vec3(u.a, u.b, u.c) }
+        end
+      SHADER
+      frames = run_session("one.rb", press(:h), press(:tab, :right), params: { a: 0.6 })
+      expect(frames.map { |bytes| bytes.unpack("C3") }).to eq([[153, 0, 0], [153, 51, 0]])
+
+      skip "texture params need rlsl newer than 1.0.1" unless RLSL::UniformTypes.compiled_types.include?(:sampler2D)
+      FileUtils.mkdir("pictures")
+      Tessel::Image.new(1, 1, fill: "#00ff00").write("pictures/paper.png")
+      File.write("textured.rb", "Glaze.shader(:textured) { params { texture :paper, file: 'paper.png' }; fragment { |p, r, u| texture(u.paper, p / r).rgb } }\n")
+      expect(run_session("textured.rb", press(:h), directory: "pictures").first.unpack1("H6")).to eq("00ff00")
+    end
+
     it "writes the selected param over the first 20 rows of the picture" do
       File.write("hud.rb", "Glaze.shader(:hud) { params { float :level, default: 0.123456789 }; fragment { |_p, _r, _u| vec3(1.0, 1.0, 1.0) } }\n")
       expected = lambda do |width, text|
@@ -1764,6 +1807,15 @@ RSpec.describe Glaze do
       allow(Glaze).to receive(:run_file).and_wrap_original { |original, path, **options| original.call(path, **options, fps: 20) }
       run_session("plain.rb", [], [], [])
       expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be >= 0.15
+    end
+
+    it "waits less after a frame that took longer" do
+      File.write("plain.rb", "Glaze.shader(:plain) { fragment { |_p, _r, _u| vec3(0.2, 0.4, 0.6) } }\n")
+      delays = []
+      allow_any_instance_of(Glaze::Runners::Window).to receive(:sleep) { |_, delay| delays << delay }
+      allow(Glaze).to receive(:run_file).and_wrap_original { |original, path, **options| original.call(path, **options, fps: 2) }
+      run_session("plain.rb", -> { Kernel.sleep(0.1) })
+      expect(delays).to match([be_between(0, 0.4)])
     end
 
     it "releases each Metal renderer and saves what the window shows" do

@@ -1335,4 +1335,474 @@ RSpec.describe Glaze do
       expect(html).to include("GPUTextureUsage.RENDER_ATTACHMENT", 'premultiplyAlpha: "none"')
     end
   end
+
+  describe "declarations" do
+    let(:context) { Glaze::ParamsContext.new }
+
+    it "have a default for each type" do
+      context.instance_eval { %i[float int bool vec2 vec3 vec4].each { |type| public_send(type, "#{type}_value") } }
+      expect(context.params.map { |param| [param.name, param.default] }).to eq(
+        [[:float_value, 0.0], [:int_value, 0], [:bool_value, false], [:vec2_value, [0.0] * 2], [:vec3_value, [0.0] * 3], [:vec4_value, [0.0] * 4]]
+      )
+    end
+
+    it "explain what is wrong with a default, a range, or a step" do
+      {
+        "float uniform default must be numeric" => [:float, { default: "1" }],
+        "int uniform default must be an integer" => [:int, { default: 1.5 }],
+        "bool uniform default must be true or false" => [:bool, { default: 1 }],
+        "vector uniform default must be an array" => [:vec2, { default: 1.0 }],
+        "vector uniform default has the wrong length" => [:vec2, { default: [1.0] }],
+        "vector uniform default must be numeric" => [:vec2, { default: [1.0, "2"] }],
+        "uniform range is only valid for numeric uniforms" => [:vec2, { range: 0..1 }],
+        "uniform range must be a Range" => [:float, { range: [0, 1] }],
+        "uniform range endpoints must be numeric" => [:float, { range: 0.. }],
+        "uniform range must increase" => [:float, { range: 0..0 }],
+        "uniform range must be finite" => [:float, { range: 0..Float::INFINITY }],
+        "uniform step is only valid for numeric uniforms" => [:bool, { step: 1 }],
+        "uniform step must be numeric" => [:float, { step: "1" }],
+        "uniform step must be positive and finite" => [:float, { step: 0 }],
+        "int uniform step must be an integer" => [:int, { step: 0.5 }]
+      }.each do |message, (type, options)|
+        expect { context.public_send(type, :value, **options) }.to raise_error(StandardError, message)
+      end
+      expect { context.float(:value, step: Float::INFINITY) }.to raise_error(ArgumentError, "uniform step must be positive and finite")
+      expect { context.float(:value, range: ..1) }.to raise_error(TypeError, "uniform range endpoints must be numeric")
+    end
+
+    it "name textures like other params" do
+      context.texture("paper", file: "paper.png")
+      expect(context.params.first.to_h.slice(:name, :type, :file)).to eq(name: :paper, type: :sampler2D, file: "paper.png")
+      expect { context.feedback(:paper) }.to raise_error(ArgumentError, "duplicate uniform: paper")
+      expect { context.texture(:noise, file: "") }.to raise_error(ArgumentError, "texture file is required")
+      expect { context.feedback("time") }.to raise_error(ArgumentError, "uniform name is reserved: time")
+    end
+
+    it "reject values for params that a shader does not have" do
+      definition = Glaze::Definition.new(:values)
+      expect { definition.param_values(gain: 1) }.to raise_error(ArgumentError, "gain: unknown uniform")
+      definition.params do
+        float :speed
+        texture :paper, file: "paper.png"
+      end
+      expect { definition.param_values(gain: 1) }.to raise_error(ArgumentError, "gain: unknown uniform; the shader has speed, paper")
+      expect { definition.param_values(paper: 1) }.to raise_error(ArgumentError, "paper: texture uniforms cannot be set")
+    end
+
+    it "accept only blocks in Ruby" do
+      %i[fragment helpers].each { |name| expect { Glaze::Definition.new(:c).public_send(name, :c) { "" } }.to raise_error(ArgumentError, "#{name} must be written in Ruby") }
+      expect { Glaze::Definition.new(:c).buffer(:trail, :c) { "" } }.to raise_error(ArgumentError, "buffer must be written in Ruby")
+    end
+
+    it "keep the error of a function that a program itself declares wrongly" do
+      definition = Glaze.shader(:wrong) do
+        functions { raise ArgumentError, "no such type" }
+        fragment { 1.0 }
+      end
+      expect { definition.rlsl_builder }.to raise_error(ArgumentError, "no such type")
+    end
+  end
+
+  describe "a shader file" do
+    around { |example| Dir.mktmpdir { |directory| Dir.chdir(directory) { example.run } } }
+
+    def load_error(source)
+      File.write("bad.rb", source)
+      Glaze.load_file("bad.rb") && nil
+    rescue Glaze::Error => e
+      e.message
+    end
+
+    it "has exactly one shader" do
+      expect(load_error("")).to eq("bad.rb: expected one Glaze.shader in bad.rb, found 0")
+      expect(load_error("2.times { Glaze.shader(:twin) { fragment { 1.0 } } }")).to eq("bad.rb: expected one Glaze.shader in bad.rb, found 2")
+      expect { Glaze.load_file("missing.rb") }.to raise_error(Glaze::Error, /\Amissing\.rb: No such file or directory/)
+    end
+
+    it "keeps its constants to itself" do
+      expect(load_error("LEVEL_OF_THIS_FILE = 0.5\nGlaze.shader(:solid) { fragment { 1.0 } }\n")).to be_nil
+      expect(Object.const_defined?(:LEVEL_OF_THIS_FILE)).to be(false)
+    end
+
+    it "shows the whole message of an error, but only the first line for a wrong name" do
+      expect(load_error("\nraise ArgumentError, \"one\\ntwo\"")).to eq("bad.rb:2: one\ntwo")
+      expect(load_error("\n\nraise NameError, \"one\\ntwo\"")).to eq("bad.rb:3: one")
+    end
+
+    it "gives the line of a mistake in any of its helpers" do
+      File.write("lines.rb", <<~SHADER)
+        Glaze.shader(:lines) do
+          functions do
+            define :half, returns: :float, params: { x: :float }
+            define :broken, returns: :float, params: { x: :float }
+          end
+          helpers do
+            def half(x)
+              x * 0.5
+            end
+          end
+
+          helpers do
+            def broken(x)
+              an_unknown_function(x)
+            end
+          end
+          fragment { |_p, _r, _u| vec3(broken(half(1.0))) }
+        end
+      SHADER
+      expect { Glaze::Runners::CPU.new(Glaze.load_file("lines.rb")) }.to raise_error { |error| expect(error.message).to match(/an_unknown_function at .*:14:7\z/) }
+    end
+  end
+
+  describe "Glaze.render" do
+    it "calls the block with the center of each pixel" do
+      calls = []
+      definition = Glaze::Definition.new(:direct)
+      definition.fragment { |*arguments| calls << arguments; 0 }
+      Glaze.render(definition, width: 2, height: 2, time: 1.5)
+
+      centers = [[0.5, 0.5], [1.5, 0.5], [0.5, 1.5], [1.5, 1.5]]
+      expect(calls).to eq(centers.map { |center| [center, [2, 2], { time: 1.5, resolution: [2, 2], frag_coord: center }] })
+    end
+
+    it "takes one level, three, or four, from 0 to 1 or to 255" do
+      color = lambda do |value|
+        definition = Glaze::Definition.new(:levels)
+        definition.fragment { value }
+        Glaze.render(definition, width: 1, height: 1)[0, 0]
+      end
+      expect([0.2, 1, [0.2, 0.4, 1.0], [2, 1.5, 254.6], [0, 0, 0, 0.2], [0.2, 0, 0, 1, 1]].map(&color)).to eq(
+        [[51, 51, 51, 255], [255, 255, 255, 255], [51, 102, 255, 255], [2, 2, 255, 255], [0, 0, 0, 51], [51, 0, 0, 255]]
+      )
+      expect(Glaze.render(Glaze::Definition.new(:empty), width: 2, height: 1).bytes).to eq("\0" * 8)
+    end
+  end
+
+  it "gives a shot of any time the first frame unless the shader reads earlier ones" do
+    definition = Glaze::Definition.new(:frame)
+    definition.fragment { |_p, _r, u| vec3((u.frame + 1.0) * 0.2, u.time * 0.2, 0.0) }
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "shot.png")
+      expect([{}, { time: 2.0 }].map { |options| Glaze.capture(definition, path, size: [1, 1], **options) && Tessel.read(path)[0, 0] }).to eq([[51, 0, 0, 255], [51, 102, 0, 255]])
+      expect(Tessel.read(path).metadata).not_to have_key("glaze:directory")
+    end
+  end
+
+  it "notes in a shot where its textures are" do
+    skip "texture params need rlsl newer than 1.0.1" unless RLSL::UniformTypes.compiled_types.include?(:sampler2D)
+
+    Dir.mktmpdir do |directory|
+      Dir.chdir(directory) do
+        Dir.mkdir("shaders")
+        Tessel::Image.new(1, 1).write("shaders/paper.png")
+        File.write("shaders/paper.rb", "Glaze.shader(:paper) { params { texture :paper, file: 'paper.png' }; fragment { |p, r, u| texture(u.paper, p / r).rgb } }\n")
+        Glaze.capture(Glaze.load_file("shaders/paper.rb"), "shot.png", size: [1, 1])
+        expect(Tessel.read("shot.png").metadata["glaze:directory"]).to eq("shaders")
+      end
+    end
+  end
+
+  it "mixes four places of a pixel, each limited to what a color can show" do
+    definition = Glaze::Definition.new(:edges)
+    definition.fragment { |p, _r, _u| vec3(step(1.0, p.x) * 50.0 - step(2.5, p.x) * 60.0, step(1.0, p.y), 0.4) }
+    image = Glaze::Runners::CPU.new(definition, antialias: true).render(width: 4, height: 3)
+    expect((0..3).map { |x| image[x, 0].first }).to eq([0, 127, 255, 0])
+    expect(image[0, 0][2]).to eq(102)
+
+    # The four places are at -3/8, -1/8, 1/8, and 3/8 of a pixel in both directions, so each of them that an edge passes takes a quarter.
+    slope = Glaze::Definition.new(:slope)
+    slope.params { float :edge }
+    slope.fragment { |p, _r, u| vec3(step(u.edge, p.x - 1.0), step(u.edge, p.y), 0.0) }
+    runner = Glaze::Runners::CPU.new(slope, antialias: true)
+    parts = [-0.5, -0.25, 0.0, 0.25, 0.5].map { |edge| runner.render(width: 2, height: 1, params: { edge: edge })[1, 0].first(2) }
+    expect(parts.transpose).to eq([[255, 191, 127, 63, 0]] * 2)
+
+    definition.params { feedback :last }
+    expect { Glaze::Runners::CPU.new(definition, antialias: true) }.to raise_error(Glaze::Error, "antialiasing would blur the previous frame that feedback params read")
+  end
+
+  it "counts the time from the start of a clock and leaves out its pauses" do
+    now = 10.0
+    clock = Glaze::Clock.new(clock: ->(_id) { now })
+    tick = ->(time) { now = time; clock.tick.then { [clock.time, clock.frame] } }
+    expect([clock.time, clock.frame, clock.paused?]).to eq([0.0, 0, false])
+    expect([10.5, 12.0].map(&tick)).to eq([[0.5, 1], [2.0, 2]])
+    clock.pause
+    expect(tick.call(15.0)).to eq([2.0, 3])
+    now = 20.0
+    clock.resume
+    expect(tick.call(21.0)).to eq([3.0, 4])
+    clock.reset
+    expect([clock.time, clock.frame]).to eq([0.0, 0])
+    expect(tick.call(21.25)).to eq([0.25, 1])
+  end
+
+  it "reports the pointer from the bottom of the image, and where a button was pressed" do
+    input = Glaze::InputState.new(height: 10)
+    states = [[:mouse_move, 3, 0], [:mouse_press, 4, 2], [:mouse_move, 6, 9], [:mouse_release, 7, 8], [:mouse_press, 1, 1]].map do |name, x, y|
+      input.public_send(name, x, y)
+      input.mouse.dup
+    end
+    # The place of the press is negative after the release, as on Shadertoy.
+    expect(states).to eq([[3, 9, 0, 0], [4, 7, 4, 7], [6, 0, 4, 7], [7, 1, -4, -7], [1, 8, 1, 8]])
+  end
+
+  it "selects a param and changes it by its step" do
+    definition = Glaze::Definition.new(:steps)
+    empty = Glaze::ParamState.new(definition)
+    [-1, 0, 5].each { |index| expect(empty.tap { |state| state.select(index) }.selected).to eq(0) }
+    expect(empty.adjust(1)).to be_nil
+
+    definition.params do
+      int :count, default: 4
+      float :gain, default: 0.5
+      float :speed, default: 1.0, range: 0.0..2.0, step: 0.75
+    end
+    state = Glaze::ParamState.new(definition)
+    expect([-1, 0, 1, 2, 3].map { |index| state.tap { state.select(index) }.selected }).to eq([0, 0, 1, 2, 2])
+    changes = [[0, 1], [0, -3], [1, 2], [2, 1], [2, 1], [2, -9]].map do |index, amount|
+      state.select(index)
+      state.adjust(amount)
+      state.values.values
+    end
+    expect(changes).to eq([[5, 0.5, 1.0], [2, 0.5, 1.0], [2, 0.52, 1.0], [2, 0.52, 1.75], [2, 0.52, 2.0], [2, 0.52, 0.0]])
+  end
+
+  it "keeps the values and the selection of an edited shader by their names" do
+    declare = lambda do |&block|
+      Glaze::Definition.new(:edited).tap { |definition| definition.params(&block) }
+    end
+    state = Glaze::ParamState.new(declare.call { float(:a, default: 1.0); float(:b, default: 2.0); int(:c, default: 3) }, { a: 1.5, b: 2.5, c: 4 })
+    state.select(1)
+
+    swapped = state.carry_over(declare.call { float(:new); float(:b, default: 2.0); float(:a, default: 1.0); float(:c, default: 3) })
+    expect([swapped.values, swapped.selected]).to eq([{ new: 0.0, b: 2.5, a: 1.5, c: 3 }, 1])
+    moved = state.carry_over(declare.call { int(:c, default: 3); float(:a, default: 1.0, range: 0..1.2); float(:b, default: 2.0) })
+    expect([moved.values, moved.selected]).to eq([{ c: 4, a: 1.0, b: 2.5 }, 2])
+    expect(state.carry_over(declare.call { float(:a, default: 1.0) }).selected).to eq(0)
+  end
+
+  it "moves through several values in even parts" do
+    definition = Glaze::Definition.new(:sweep)
+    definition.params { float :gain }
+    sweep = Glaze::Sweep.new(definition, gain: [0, 10, 2])
+    expect([0.0, 0.25, 0.5, 0.75, 1.0].map { |position| sweep.at(position)[:gain] }).to eq([0, 5, 10, 6, 2])
+  end
+
+  it "sees no change in a file that is gone" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "shader.rb")
+      watcher = Glaze::Watcher.new(path)
+      expect(watcher.changed?).to be(false)
+      File.write(path, "1")
+      expect([watcher.changed?, watcher.changed?]).to eq([true, false])
+      FileUtils.rm(path)
+      expect(watcher.changed?).to be(false)
+    end
+  end
+
+  it "shows the levels of a color and the values without a range in the panel" do
+    definition = Glaze::Definition.new(:panel)
+    definition.params do
+      color :tint
+      float :gain
+      texture :paper, file: "paper.png"
+      int :count, range: 0..4
+    end
+    panel = Glaze::Runners::ParamPanel.new(definition)
+    values = { tint: [0.2, 0.4, 1.0], gain: 0.5, count: 3 }
+    panel.render(Tessel::Image.new(300, 200), events: [], values: values)
+    texts = panel.ui.draw_list.commands.filter_map { |command| command[1] if command[0] == :text }
+    expect(texts).to eq(["Parameters", "tint R: 51", "tint G: 102", "tint B: 255", "gain: 0.5", "count: 3"])
+  end
+
+  it "reports the finished frames of a GIF and keeps the mode of its file" do
+    image = Tessel::Image.new(2, 2, fill: [9, 9, 9, 255])
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "movie.gif")
+      progress = lambda do |frame_count, processes|
+        [].tap { |finished| Glaze::Export::GIF.write(path, width: 2, height: 2, fps: 10, frame_count:, processes:, progress: ->(frame) { finished << frame }) { image } }
+      end
+      expect(progress.call(3, 1)).to eq([0, 1, 2])
+      skip "no fork" unless Process.respond_to?(:fork)
+
+      FileUtils.rm(path)
+      # Chunks have at most 16 frames.
+      expect([progress.call(40, 2), progress.call(2, 9), progress.call(9, 3)]).to eq([[0, 16, 32], [0, 1], [0, 3, 6]])
+      expect(File.stat(path).mode & 0o777).to eq(0o666 & ~File.umask)
+      File.chmod(0o601, path)
+      progress.call(2, 2)
+      expect(File.stat(path).mode & 0o777).to eq(0o601)
+    end
+  end
+
+  it "passes the places of its uniforms to a WebGPU page" do
+    definition = Glaze::Definition.new(:layout)
+    definition.params do
+      float :gain
+      vec3 :tint
+    end
+    definition.fragment { |_p, _r, u| u.tint * u.gain }
+    Dir.mktmpdir do |directory|
+      layout = JSON.parse(File.read(Glaze.export_webgpu(definition, File.join(directory, "layout.html")))[/^const layout = (.*);$/, 1])
+      # A vec3 starts at a multiple of 16 bytes, and so does what follows the uniforms.
+      expect([layout["fields"].transform_values { |field| field["offset"] }, layout["size"]]).to eq([{ "resolution" => 0, "time" => 8, "frame" => 12, "mouse" => 16, "gain" => 32, "tint" => 48 }, 64])
+    end
+  end
+
+  it "explains which rlsl an export for Shadertoy needs" do
+    definition = Glaze::Definition.new(:old)
+    allow(definition).to receive(:rlsl_builder).and_return(Object.new)
+    expect { Glaze.export_shadertoy(definition, "never.glsl") }.to raise_error(Glaze::Error, "export for Shadertoy requires rlsl 1.7.0 or newer")
+  end
+
+  it "hides the passes of buffers with rlsl 1.4.0 or newer" do
+    require "rlsl"
+    expect(Glaze::Runners::Metal.hidden_passes?).to eq(Gem::Version.new(RLSL::VERSION) >= Gem::Version.new("1.4.0"))
+  end
+
+  describe "a window" do
+    around { |example| Dir.mktmpdir { |directory| Dir.chdir(directory) { example.run } } }
+
+    def press(*keys) = keys.map { |key| { type: :key_press, key: key } }
+
+    it "rejects options that it does not know before it opens" do
+      { backend: :sdl, renderer: :vulkan, fps: 0 }.zip([/\Aunknown RBGL backend: sdl; use auto, /, "renderer must be :auto, :cpu, or :metal", "fps must be positive"]) do |(name, value), message|
+        expect { Glaze.run_file("any.rb", width: 1, height: 1, name => value) }.to raise_error(ArgumentError, message)
+      end
+      expect { Glaze.run_file("missing.rb", width: 1, height: 1) }.to raise_error(Glaze::Error, /missing\.rb: No such file/)
+      File.write("plain.rb", "Glaze.shader(:plain) { fragment { |_p, _r, _u| vec3(0.2, 0.4, 0.6) } }\n")
+      expect { run_session("plain.rb", [], renderer: :metal) }.to raise_error(LoadError, "Metal backend is unavailable")
+    end
+
+    it "asks the file backend for one frame unless a number is given" do
+      File.write("plain.rb", "Glaze.shader(:plain) { fragment { |_p, _r, _u| vec3(0.2, 0.4, 0.6) } }\n")
+      { nil => 1, 3 => 3 }.each do |frames, expected|
+        run_session("plain.rb", [], backend: :file, frames: frames, output_dir: "out")
+        expect(RBGL::GUI::Window).to have_received(:new).with(width: 2, height: 2, title: "glaze: plain", backend: :file, format: :ppm, output_dir: "out", max_frames: expected)
+      end
+    end
+
+    it "follows the pointer and a new size" do
+      File.write("mouse.rb", "Glaze.shader(:mouse) { fragment { |_p, r, u| vec3(u.mouse.x * 0.2, u.mouse.y * 0.2, abs(u.mouse.w) * 0.2) } }\n")
+      frames = run_session("mouse.rb", [{ type: :mouse_press, x: 1, y: 0 }], [{ type: :mouse_release, x: 2, y: 1 }],
+                           [{ type: :resize, width: 3, height: 5 }], [{ type: :mouse_move, x: 1, y: 1 }])
+      expect(frames.map { |bytes| [bytes.bytesize / 4, *bytes.unpack("C3")] }).to eq([[4, 51, 51, 51], [4, 102, 0, 51], [15, 0, 0, 0], [15, 51, 153, 0]])
+    end
+
+    it "changes the params with the arrow keys, also when they arrive as strings" do
+      File.write("keys.rb", <<~SHADER)
+        Glaze.shader(:keys) do
+          params { %i[a b c].each { |name| float name, step: 0.2 } }
+          fragment { |_p, _r, u| vec3(u.a, u.b, u.c) }
+        end
+      SHADER
+      frames = run_session("keys.rb", press("h", "right"), press(:tab, :down, :right, :right), press(:up, :right), press(:up, :up, "left", :right, :right, :left))
+      expect(frames.map { |bytes| bytes.unpack("C3") }).to eq([[51, 0, 0], [51, 0, 102], [51, 51, 102], [51, 51, 102]])
+    end
+
+    it "writes the selected param over the first 20 rows of the picture" do
+      File.write("hud.rb", "Glaze.shader(:hud) { params { float :level, default: 0.123456789 }; fragment { |_p, _r, _u| vec3(1.0, 1.0, 1.0) } }\n")
+      expected = lambda do |width, text|
+        Tessel::Image.new(width, 24, fill: [255, 255, 255, 255]).tap do |image|
+          image.fill_rect(0, 0, width, 20, [0, 0, 0, 190], blend: :alpha)
+          Glyphic.default.draw(image, 4, 3, text, color: [255, 255, 255, 255])
+        end.bytes
+      end
+      # A letter has six pixels.
+      { 120 => "level: 0.123457", 60 => "level: 0.1", 59 => "level: 0.", 4 => "l" }.each do |width, text|
+        frame, hidden = run_session("hud.rb", [], press(:h), width: width, height: 24)
+        expect(frame).to eq(expected.call(width, text)), text
+        expect(hidden).to eq("\xFF".b * (width * 24 * 4))
+      end
+    end
+
+    it "removes the message of a failed reload after the next good one, and keeps its lines" do
+      source = "Glaze.shader(:solid) { fragment { |_p, _r, _u| vec3(0.2, 0.4, 0.6) } }\n"
+      File.write("solid.rb", source)
+      texts = []
+      allow(Glyphic.default).to receive(:draw) { |_image, _x, _y, text, **| texts << text }
+      write = ->(text) { -> { File.write("solid.rb", text) } }
+      expect { run_session("solid.rb", [], write.call("raise ArgumentError, \"one\\ntwo\""), [], write.call("#{source}1\n"), width: 300, height: 40) }.to output.to_stderr
+      expect(texts).to eq(["reload failed: solid.rb:1: one\ntwo"] * 2)
+    end
+
+    it "builds the panel of a reloaded shader again" do
+      source = "Glaze.shader(:panel) { params { float :gain, range: 0..1 }; fragment { |_p, _r, u| vec3(u.gain) } }\n"
+      File.write("panel.rb", source)
+      panels = []
+      allow(Glaze::Runners::ParamPanel).to receive(:new).and_wrap_original { |original, definition| original.call(definition).tap { panels << definition.params.map(&:name) } }
+      edit = -> { File.write("panel.rb", source.gsub("gain", "level")) }
+      expect { run_session("panel.rb", [], edit, [], panel: true) }.to output("reloaded panel.rb\n").to_stderr
+      expect(panels).to eq([[:gain], [:level]])
+      expect { run_session("panel.rb", [], -> { File.write("panel.rb", source) }) }.to output.to_stderr
+      expect(panels.length).to eq(2)
+    end
+
+    it "watches the textures of a reloaded shader" do
+      skip "texture params need rlsl newer than 1.0.1" unless RLSL::UniformTypes.compiled_types.include?(:sampler2D)
+
+      source = "Glaze.shader(:textured) { params { texture :paper, file: 'old.png' }; fragment { |p, r, u| texture(u.paper, p / r).rgb } }\n"
+      File.write("textured.rb", source)
+      time = Time.now - 100
+      paint = lambda do |name, color|
+        Tessel::Image.new(1, 1, fill: color).write(name)
+        File.utime(time += 1, time, name)
+      end
+      paint.call("old.png", "#ff0000")
+      paint.call("new.png", "#00ff00")
+      frames = nil
+      expect do
+        frames = run_session("textured.rb", press(:h), -> { File.write("textured.rb", source.sub("old", "new")) }, [], -> { paint.call("new.png", "#0000ff") })
+      end.to output("reloaded textured.rb\n" * 2).to_stderr
+      expect(frames.map { |bytes| bytes.unpack1("H6") }).to eq(%w[ff0000 00ff00 00ff00 0000ff])
+    end
+
+    it "waits for the rest of the time of each frame" do
+      File.write("plain.rb", "Glaze.shader(:plain) { fragment { |_p, _r, _u| vec3(0.2, 0.4, 0.6) } }\n")
+      started = Process.clock_gettime(Process::CLOCK_MONOTONIC)
+      allow(Glaze).to receive(:run_file).and_wrap_original { |original, path, **options| original.call(path, **options, fps: 20) }
+      run_session("plain.rb", [], [], [])
+      expect(Process.clock_gettime(Process::CLOCK_MONOTONIC) - started).to be >= 0.15
+    end
+
+    it "releases each Metal renderer and saves what the window shows" do
+      source = "Glaze.shader(:solid) { fragment { |_p, _r, _u| vec3(0.2, 0.4, 0.6) } }\n"
+      File.write("solid.rb", source)
+      events = []
+      allow(Glaze::Runners::Metal).to receive(:supports?).and_return(true)
+      allow(Glaze::Runners::Metal).to receive(:new) do |definition, handle|
+        number = events.count { |name, _| name == :open }
+        events << [:open, handle]
+        instance_double(Glaze::Runners::Metal, definition: definition, render: nil, read_image: Tessel::Image.new(2, 2, fill: "#102030")).tap do |runner|
+          allow(runner).to receive(:is_a?) { |type| type == Glaze::Runners::Metal }
+          allow(runner).to receive(:close) { events << [:close, number] }
+        end
+      end
+      window = double("window", metal_available?: true, native_handle: :handle)
+      allow(window).to receive(:close) { events << [:window] }
+      allow(RBGL::GUI::Window).to receive(:new).and_return(window)
+      steps = [press(:s), -> { File.write("solid.rb", source.sub("0.2", "0.4")) && [] }]
+      allow(window).to receive(:should_close?) { steps.empty? }
+      allow(window).to receive(:poll_events_raw) { steps.shift.then { |step| step.respond_to?(:call) ? step.call : step } }
+
+      expect { Glaze.run_file("solid.rb", width: 2, height: 2, fps: 1000) }.to output("reloaded solid.rb\n").to_stderr
+      expect(events).to eq([[:open, :handle], [:open, :handle], [:close, 0], [:close, 1], [:window]])
+      expect(Tessel.read(Dir["shots/solid-*.png"].fetch(0))[1, 1]).to eq([16, 32, 48, 255])
+    end
+  end
+
+  it "releases the textures of a Metal renderer once" do
+    metaco = stub_metaco
+    allow(metaco).to receive(:texture_create).and_return(:texture)
+    allow(metaco).to receive(:texture_destroy)
+    allow(metaco).to receive(:read_pixels).and_return("\0\0\0\0")
+    definition = Glaze::Definition.new(:trail)
+    definition.params { feedback :last }
+    allow(definition).to receive(:rlsl_builder).and_return(double(build_metal_shader: double(prepare: nil, render_metal: nil)))
+    runner = Glaze::Runners::Metal.new(definition, :handle)
+    runner.render(width: 1, height: 1)
+    2.times { runner.close }
+    expect(metaco).to have_received(:texture_destroy).once
+  end
 end

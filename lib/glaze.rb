@@ -64,10 +64,6 @@ module Glaze
       sampler(name, nil)
     end
 
-    def uniforms(&block)
-      params(&block)
-    end
-
     private
 
     def sampler(name, file, buffer = nil)
@@ -284,7 +280,7 @@ module Glaze
             @definition.params.each do |param|
               next if param.type == :sampler2D
 
-              if param.range && %i[float int].include?(param.type)
+              if param.range
                 values[param.name] = ui.slider(param.name.to_s, values[param.name], param.range.begin..param.maximum)
               elsif param.color
                 levels = values[param.name].map { |channel| (channel * 255).round }
@@ -526,7 +522,7 @@ module Glaze
         renderer = metal ? Metal : CPU
         runner = renderer == Metal ? Metal.new(loaded.definition, window.native_handle) : CPU.new(loaded.definition)
         panel = @panel ? ParamPanel.new(loaded.definition) : nil
-        input = InputState.new(width: @width, height: @height)
+        input = InputState.new(height: @height)
         clock = Clock.new
         show_hud = true
         reload_error = nil
@@ -553,7 +549,7 @@ module Glaze
               params.adjust(-1) if key == :left
             when :resize
               @width, @height = event[:width], event[:height]
-              input = InputState.new(width: @width, height: @height)
+              input = InputState.new(height: @height)
             end
           end
           if watcher.changed?(textures)
@@ -681,7 +677,6 @@ module Glaze
     def resume = (@started = now - @time; @paused = false)
     def paused? = @paused
     def reset = (@started = now; @time = 0.0; @frame = 0)
-    def seek(seconds) = (@started = now - seconds.to_f; @time = seconds.to_f)
 
     private
 
@@ -691,13 +686,11 @@ module Glaze
   end
 
   class InputState
-    attr_reader :mouse, :keys
+    attr_reader :mouse
 
-    def initialize(width: 1, height: 1)
-      @width = width
+    def initialize(height: 1)
       @height = height
       @mouse = [0.0, 0.0, 0.0, 0.0]
-      @keys = {}
     end
 
     def mouse_move(x, y)
@@ -715,10 +708,6 @@ module Glaze
       mouse_move(x, y)
       @mouse[2] = -@mouse[2].abs
       @mouse[3] = -@mouse[3].abs
-    end
-
-    def key(key, down: true)
-      @keys[key.to_sym] = down
     end
   end
 

@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Print errors of the command also with `RUBYOPT=-W0`, which turns warnings off.
+- Explain a name or a path in place of a shader in `Glaze.capture`.
 
 ## 0.8.0 - 2026-12-28
 

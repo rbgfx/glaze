@@ -1104,6 +1104,8 @@ module Glaze
 
   # A shader with feedback or buffers can depend on the frames before the captured one, which are rendered first.
   def capture(definition, path, time: 0.0, params: {}, size: [640, 360], antialias: false)
+    raise Error, "capture needs a shader from Glaze.shader or Glaze.load_file, got #{definition.inspect}" unless definition.is_a?(Definition)
+
     runner = Runners::CPU.new(definition, antialias: antialias)
     frame = definition.history? ? (time * FEEDBACK_FPS).floor : 0
     frame.times do |index|

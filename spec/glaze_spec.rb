@@ -341,6 +341,7 @@ RSpec.describe Glaze do
         expect([stdout, stderr, status.success?]).to eq(["shaders/my_#{example}.rb\n", "", true])
         expect(Glaze.load_file("shaders/my_#{example}.rb").name).to eq(:"my_#{example}")
       end
+      expect { Glaze.capture("shaders/my_scene.rb", "scene.png") }.to raise_error(Glaze::Error, 'capture needs a shader from Glaze.shader or Glaze.load_file, got "shaders/my_scene.rb"')
       Glaze.capture(Glaze.load_file("shaders/my_scene.rb"), "scene.png", size: [16, 9])
       image = Tessel.read("scene.png")
       expect(image[8, 4]).not_to eq(image[8, 0])

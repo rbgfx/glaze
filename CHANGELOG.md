@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Print errors of the command also with `RUBYOPT=-W0`, which turns warnings off.
+
 ## 0.8.0 - 2026-12-28
 
 - Record an APNG in several processes, up to three times as fast. It needs Flipbook 0.11.0.

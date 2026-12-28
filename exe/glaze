@@ -246,8 +246,8 @@ begin
     Glaze.public_send(exporter, Glaze.load_file(path), output, params: params)
     puts output unless to_stdout
   else
-    warn "glaze: unknown command: #{command}" if command
-    warn USAGE
+    $stderr.puts "glaze: unknown command: #{command}" if command
+    $stderr.puts USAGE
     exit 1
   end
 rescue NameError
@@ -256,6 +256,6 @@ rescue Interrupt
   exit 130
 rescue ScriptError, StandardError => error
   raise if $DEBUG
-  warn "glaze: #{error.message.sub(/ @ \w+(?= - )/, "")}"
+  $stderr.puts "glaze: #{error.message.sub(/ @ \w+(?= - )/, "")}"
   exit 1
 end

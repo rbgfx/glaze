@@ -989,7 +989,6 @@ module Glaze
         # Shadertoy lets only buffers read their previous image, so with feedback the shader draws into one that the image shows.
         passes = textures.select(&:buffer).map { |param| [param, param.buffer] }
         passes << [textures.find(&:feedback?), definition.fragment_block]
-        raise Error, "Shadertoy has four buffers, but #{definition.name} needs #{passes.length}" if passes.length > 4 && passes.last.first
 
         tabs = passes.each_with_index.to_h { |(param, _), index| [param, param ? BUFFERS.fetch(index) : "Image"] }
         channels = textures.map { |param| tabs[param] || "a texture, in place of #{param.file}" }

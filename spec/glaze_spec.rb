@@ -801,6 +801,19 @@ RSpec.describe Glaze do
     end
   end
 
+  it "stops the time with the space key until it is pressed again" do
+    Dir.mktmpdir do |directory|
+      path = File.join(directory, "clock.rb")
+      File.write(path, "Glaze.shader(:clock) { fragment { |_p, _r, u| vec3(fract(u.time * 5.0)) } }\n")
+      space = [{ type: :key_press, key: :space }]
+      wait = -> { sleep 0.02 }
+      frames = run_session(path, [{ type: :key_press, key: :h }], wait, space, wait, wait, space, wait)
+      expect(frames[0]).not_to eq(frames[1])
+      expect(frames[2..4].uniq.length).to eq(1)
+      expect(frames[6]).not_to eq(frames[4])
+    end
+  end
+
   it "keeps rendering the last good shader when a reload cannot require a library" do
     source = "Glaze.shader(:solid) do\n  fragment { |_p, _r, _u| vec3(0.2, 0.4, 0.6) }\nend\n"
     Dir.mktmpdir do |directory|
@@ -1282,12 +1295,15 @@ RSpec.describe Glaze do
     end
 
     it "names the limits of Shadertoy" do
-      definition = Glaze.shader(:many) do
-        params { 5.times { |index| texture :"t#{index}", file: "a.png" } }
-        fragment do |point, resolution, u|
-          vec3(0.0)
+      four, definition = [4, 5].map do |count|
+        Glaze.shader(:many) do
+          params { count.times { |index| texture :"t#{index}", file: "a.png" } }
+          fragment do |point, resolution, u|
+            vec3(0.0)
+          end
         end
       end
+      expect { export(four) }.not_to raise_error
       expect { export(definition) }.to raise_error(Glaze::Error, "Shadertoy has four channels, but many has 5 textures and buffers")
     end
   end
